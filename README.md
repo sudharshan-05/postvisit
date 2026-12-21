@@ -6,7 +6,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0+-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Supabase](https://img.shields.io/badge/Supabase-PostgreSQL%20%26%20Storage-3ECF8E?logo=supabase&logoColor=white)](https://supabase.com/)
 [![Groq](https://img.shields.io/badge/Groq-Fast%20Inference-F05A28)](https://groq.com/)
-[![License](https://img.shields.io/badge/License-Proprietary-red)](#)
+[![License](https://img.shields.io/badge/License-No%20license%20granted-lightgrey)](#)
 
 > **PostVisit AI** is an intelligent clinical consultation speech-to-record platform tailored for multilingual healthcare. It captures doctor-patient spoken dialogues (supporting Indian languages like Tamil and code-switched English), performs speaker diarization and automated speech recognition (ASR), extracts structured electronic health records (EHR) with strict provenance, enforces human-in-the-loop doctor verification, and delivers bilingual, safety-gated discharge summaries and grounded care plans to patients.
 
@@ -540,5 +540,5 @@ While the core consultation pipeline, human-in-the-loop review, lab OCR, and pat
 
 ## 10. License & Acknowledgements
 
-- **Proprietary & Confidential:** Developed for PostVisit AI healthcare operations.
+- **License:** Public repository for review and evaluation. No open-source license is granted; all rights are reserved by the author.
 - Powered by open research in speech recognition from **AI4Bharat (IndicConformer)** and high-speed LLM inference by **Groq**.
