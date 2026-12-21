@@ -306,7 +306,7 @@ class SummaryRepository:
         notes: Optional[str] = None,
         changes: Optional[Dict[str, Any]] = None
     ) -> Dict[str, Any]:
-        """Creates an immutable audit log entry."""
+        """Creates a best-effort audit log entry (failures are logged, not raised)."""
         audit_id = str(uuid.uuid4())
         now_iso = datetime.now(timezone.utc).isoformat()
 

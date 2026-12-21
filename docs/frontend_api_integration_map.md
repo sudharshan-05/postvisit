@@ -308,7 +308,7 @@
 ### 4.8 `GET /api/v1/doctor/consultations/{consultation_id}/timeline` & `/audit-trail`
 - **Method:** `GET`
 - **Auth Required:** Doctor
-- **Returns:** Truthful 10-step pipeline timeline and immutable append-only audit entries.
+- **Returns:** Truthful 10-step pipeline timeline and best-effort audit entries.
 
 ---
 

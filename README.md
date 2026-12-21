@@ -106,7 +106,7 @@ Clinical consultations in outpatient departments (OPDs) across India and emergin
   - Side-by-side Summary Review & Comparison component with diff highlight.
   - Doctor AI Copilot (`/ask`) with Indian clinical guidelines citations (ICMR, RSSDI, CSI).
   - Voice Note Dictation with live transcription and confirmation modal.
-  - 10-step consultation pipeline timeline and immutable audit trail.
+  - 10-step consultation pipeline timeline and best-effort audit trail.
 - **Patient Portal Features:**
   - Personalized health overview with vital trends (blood pressure, fasting glucose, weight).
   - Doctor-reviewed discharge instructions in clear patient-friendly language.
@@ -534,7 +534,7 @@ While the core consultation pipeline, human-in-the-loop review, lab OCR, and pat
 - **Role-Based Access Control (RBAC):** Strict boundary separation between clinicians and patients enforced by JWT authentication and permission gates.
 - **Doctor Approval Barrier:** Medical recommendations and summaries are never released to patients without explicit clinician sign-off.
 - **Secret Hygiene:** All API credentials, JWT secrets, and database connection strings are managed via `.env` and are strictly excluded from source control.
-- **Audit Logging:** Every consultation mutation, transcript edit, and approval decision generates an immutable audit record containing clinician ID, timestamp, and modification details.
+- **Audit Logging:** Every consultation mutation, transcript edit, and approval decision generates a best-effort audit record containing clinician ID, timestamp, and modification details. Audit writes that fail are logged; they are not guaranteed atomic with the change they record.
 
 ---
 
