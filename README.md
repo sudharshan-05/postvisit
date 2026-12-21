@@ -407,6 +407,7 @@ POSTVIST/
    SUPABASE_URL=https://your-project.supabase.co
    SUPABASE_SERVICE_ROLE_KEY=your_supabase_service_role_key
    SUPABASE_STORAGE_BUCKET=postvisit-media
+   SUPABASE_JWT_SECRET=your_supabase_jwt_secret
 
    # System Limits
    MAX_UPLOAD_SIZE_MB=100
