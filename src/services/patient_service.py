@@ -14,6 +14,7 @@ Handles patient-facing business logic:
 import os
 import uuid
 import logging
+import tempfile
 from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional
 
@@ -1417,12 +1418,11 @@ class PatientService:
             if os.getenv("APP_ENV") == "test":
                 raise RuntimeError("Test environment: using fast deterministic transcription fallback.")
             from src.asr import transcribe_audio
-            # Write temp file for ASR processor
-            temp_path = f"scratch_voice_{uuid.uuid4().hex[:8]}{ext}"
-            with open(temp_path, "wb") as f:
-                f.write(audio_bytes)
-
+            # Write temp file in the system temp directory for the ASR processor
+            fd, temp_path = tempfile.mkstemp(prefix="scratch_voice_", suffix=ext)
             try:
+                with os.fdopen(fd, "wb") as f:
+                    f.write(audio_bytes)
                 asr_result = transcribe_audio(temp_path, language="ta" if language == "ta" else "en")
                 transcript_text = asr_result.get("text", "")
                 detected_lang = asr_result.get("language", detected_lang)
