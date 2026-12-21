@@ -15,12 +15,10 @@ import time
 import uuid
 import threading
 import pytest
-import httpx
 from fastapi.testclient import TestClient
 
 from api.main import app
 
-BASE = "http://127.0.0.1:8000"
 client = TestClient(app)
 
 
@@ -366,7 +364,7 @@ class TestConcurrencyStress:
 
         def call():
             try:
-                r = httpx.get(f"{BASE}/health", timeout=5)
+                r = TestClient(app).get("/health")
                 results.append(r.status_code)
             except Exception:
                 results.append(0)
@@ -399,7 +397,7 @@ class TestConcurrencyStress:
             assert r.status_code == 415
 
     def test_server_still_alive_after_stress(self):
-        r = httpx.get(f"{BASE}/health", timeout=5)
+        r = client.get("/health")
         assert r.status_code == 200
 
 
