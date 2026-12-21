@@ -9,8 +9,11 @@ Provides robust clinical fallback engine during upstream cloud API outages (HTTP
 
 import sys
 import re
+import logging
 from typing import Dict, Any, Optional, List
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 # Ensure UTF-8 output encoding across Windows consoles
 if sys.stdout.encoding != 'utf-8':
@@ -340,7 +343,7 @@ def extract_medical_record(transcript: str) -> Dict[str, Any]:
         else:
             raw_extracted = _extract_chunked_transcript(clean_transcript, client)
     except Exception as ex:
-        print(f"[WARN] Cloud LLM extraction unavailable ({ex}). Activating semantic clinical fallback...")
+        logger.warning(f"Cloud LLM extraction unavailable ({ex}). Activating semantic clinical fallback...")
         raw_extracted = _semantic_fallback_extraction(clean_transcript)
 
     sanitized_data, validation_summary = sanitize_and_validate(raw_extracted, clean_transcript)

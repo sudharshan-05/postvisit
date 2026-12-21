@@ -5,11 +5,14 @@ Model: ai4bharat/indic-conformer-600m-multilingual
 
 import os
 import sys
+import logging
 from typing import Dict, Any, Optional
 import torch
 import torchaudio
 import soundfile as sf
 from transformers import AutoModel
+
+logger = logging.getLogger(__name__)
 
 # Ensure UTF-8 output encoding across Windows consoles
 if sys.stdout.encoding != 'utf-8':
@@ -36,14 +39,14 @@ def get_model(model_name: str = DEFAULT_MODEL_ID):
     Reuses cached instance if already loaded.
     """
     if model_name not in _MODEL_CACHE:
-        print(f"[ASR] Loading model: {model_name}...")
+        logger.info(f"[ASR] Loading model: {model_name}...")
         model = AutoModel.from_pretrained(
             model_name,
             trust_remote_code=True
         )
         model.eval()
         _MODEL_CACHE[model_name] = model
-        print(f"[ASR] Model loaded successfully.")
+        logger.info(f"[ASR] Model loaded successfully.")
     return _MODEL_CACHE[model_name]
 
 
