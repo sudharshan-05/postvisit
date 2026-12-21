@@ -1,7 +1,12 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from "axios";
 
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
+const configuredApiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL;
+if (!configuredApiBaseUrl && process.env.NODE_ENV === "production") {
+  throw new Error(
+    "NEXT_PUBLIC_API_BASE_URL is not set. Set it in .env.local for production builds (see .env.example)."
+  );
+}
+const API_BASE_URL = configuredApiBaseUrl || "http://localhost:8000";
 
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
