@@ -185,7 +185,9 @@ async def get_current_user_profile(
     }
 
 
-# Dashboard UI Views
+# Legacy single-page dashboard UI. The Next.js app in postvisit-frontend/ is the
+# primary frontend; this static dashboard stays mounted at /app and /static for
+# backward compatibility with existing links and tests.
 STATIC_DIR = PROJECT_ROOT / "static"
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")

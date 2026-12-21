@@ -457,6 +457,8 @@ This migration provisions the `consultations` table, indexes on query fields, Ro
    npm run dev
    ```
    - Application URL: [http://localhost:3000](http://localhost:3000)
+
+   Note: FastAPI also serves the legacy single-page dashboard at [http://127.0.0.1:8000/app](http://127.0.0.1:8000/app) (assets under `/static`). The Next.js app is the primary frontend.
    - Doctor Portal: [http://localhost:3000/doctor](http://localhost:3000/doctor)
    - Patient Portal: [http://localhost:3000/patient](http://localhost:3000/patient)
 
