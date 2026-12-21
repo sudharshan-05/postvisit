@@ -102,8 +102,8 @@ class PatientService:
                 dob_date = date.fromisoformat(dob_str)
                 today = date.today()
                 age_val = today.year - dob_date.year - ((today.month, today.day) < (dob_date.month, dob_date.day))
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Could not compute age from date_of_birth '%s': %s", dob_str, exc)
 
         # Calculate profile completeness
         fields_to_check = [fn, age_val, profile.get("gender"), profile.get("phone"), profile.get("email"), profile.get("blood_group"), profile.get("emergency_contact")]

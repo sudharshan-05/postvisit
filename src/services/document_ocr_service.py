@@ -177,8 +177,8 @@ class DocumentOCRService:
                 for k in ["comment", "description", "text"]:
                     if k in info:
                         extracted_text += f"\n{info[k]}"
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Could not read embedded image metadata: %s", exc)
 
         if not extracted_text:
             # Check if bytes contain readable ASCII/UTF-8 strings
@@ -390,8 +390,8 @@ class DocumentOCRService:
                         return "High"
                     else:
                         return "Normal"
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Could not derive reference range status for '%s': %s", value, exc)
 
         return None
 

@@ -9,10 +9,13 @@ import os
 import re
 import json
 import time
+import logging
 from typing import Dict, Any, Optional, List
 from pathlib import Path
 import httpx
 from dotenv import load_dotenv
+
+logger = logging.getLogger(__name__)
 
 # Ensure environment variables are loaded from project root .env
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -215,8 +218,8 @@ class LLMClient:
                     if retry_after:
                         try:
                             sleep_duration = min(float(retry_after), 10.0)
-                        except (ValueError, TypeError):
-                            pass
+                        except (ValueError, TypeError) as exc:
+                            logger.debug("Ignoring invalid Retry-After header '%s': %s", retry_after, exc)
                     time.sleep(sleep_duration)
                     continue
 
@@ -291,6 +294,6 @@ class LLMClient:
             if start != -1 and end != -1 and end > start:
                 try:
                     return json.loads(cleaned[start:end+1])
-                except json.JSONDecodeError:
-                    pass
+                except json.JSONDecodeError as exc:
+                    logger.debug("JSON extraction between braces failed: %s", exc)
             raise ValueError(f"LLM returned malformed JSON: {e}\nRaw output:\n{text[:300]}")

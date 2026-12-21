@@ -5,14 +5,17 @@ Calculates Word Error Rate (WER) and verifies clinical entities.
 
 import re
 import sys
+import logging
 from typing import Dict, List, Tuple, Any
+
+logger = logging.getLogger(__name__)
 
 # Ensure UTF-8 output encoding across Windows consoles
 if sys.stdout.encoding != 'utf-8':
     try:
         sys.stdout.reconfigure(encoding='utf-8')
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Could not reconfigure stdout encoding to utf-8: %s", exc)
 
 
 def calculate_wer(reference: str, hypothesis: str) -> float:

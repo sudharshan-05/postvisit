@@ -18,14 +18,14 @@ logger = logging.getLogger(__name__)
 if sys.stdout.encoding != 'utf-8':
     try:
         sys.stdout.reconfigure(encoding='utf-8')
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Could not reconfigure stdout encoding to utf-8: %s", exc)
 
 if sys.stderr.encoding != 'utf-8':
     try:
         sys.stderr.reconfigure(encoding='utf-8')
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Could not reconfigure stderr encoding to utf-8: %s", exc)
 
 # Module-level cache so model is only loaded once in memory
 _MODEL_CACHE: Dict[str, Any] = {}

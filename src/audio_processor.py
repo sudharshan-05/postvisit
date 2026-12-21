@@ -6,6 +6,7 @@ Standardizes audio to 16,000 Hz mono float32 with peak amplitude normalization.
 
 import os
 import sys
+import logging
 from pathlib import Path
 from typing import Tuple, Optional
 import numpy as np
@@ -13,6 +14,8 @@ import torch
 import torchaudio
 import soundfile as sf
 import av
+
+logger = logging.getLogger(__name__)
 
 # Target standard for clinical speech recognition (IndicConformer)
 TARGET_SAMPLE_RATE = 16000
@@ -35,9 +38,9 @@ def extract_audio_from_container(file_path: str) -> Tuple[np.ndarray, int]:
         try:
             data, sr = sf.read(str(path_obj), dtype="float32")
             return data, sr
-        except Exception:
+        except Exception as exc:
             # Fall back to PyAV if soundfile fails on corrupt or exotic header
-            pass
+            logger.debug("SoundFile decode failed for %s; falling back to PyAV: %s", file_path, exc)
 
     # PyAV demuxing for video containers (MP4, MKV, MOV) or complex audio streams
     try:
