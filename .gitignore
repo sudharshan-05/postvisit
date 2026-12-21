@@ -40,8 +40,15 @@ Thumbs.db
 
 # Audio / Models Cache
 *.wav
-!tests/test01.wav
-!audio/test.wav
-!test.wav
+*.mp4
 huggingface/
 .cache/
+
+# Generated test, debug and transcript artifacts (do not commit)
+debug/
+scratch_voice_*
+api_result_test*.json
+test*_medical.json
+test*_full_output.json
+baseline_transcript.json
+improved_transcript.json
