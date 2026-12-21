@@ -12,6 +12,9 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 ENV_PATH = PROJECT_ROOT / ".env"
 load_dotenv(dotenv_path=ENV_PATH)
 
+# Verified Groq model ID (Preview). Keep this as the single source of truth.
+DEFAULT_LLM_MODEL = "qwen/qwen3.8-27b"
+
 
 class Settings:
     """Centralized configuration settings for PostVisit AI."""
@@ -35,7 +38,7 @@ class Settings:
 
     # LLM configuration
     LLM_PROVIDER: str = os.getenv("LLM_PROVIDER", "groq")
-    LLM_MODEL: str = os.getenv("LLM_MODEL", "qwen/qwen3.8-27b")
+    LLM_MODEL: str = os.getenv("LLM_MODEL", DEFAULT_LLM_MODEL)
     GROQ_API_KEY: str = os.getenv("GROQ_API_KEY", "") or os.getenv("LLM_API_KEY", "")
 
     # Supabase persistence configuration

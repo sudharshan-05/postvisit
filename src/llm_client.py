@@ -15,6 +15,8 @@ from pathlib import Path
 import httpx
 from dotenv import load_dotenv
 
+from api.config import DEFAULT_LLM_MODEL
+
 logger = logging.getLogger(__name__)
 
 # Ensure environment variables are loaded from project root .env
@@ -42,7 +44,7 @@ class LLMClient:
     ):
         default_provider = "groq" if (os.getenv("GROQ_API_KEY") or os.getenv("LLM_PROVIDER") == "groq") else "gemini"
         self.provider = (provider or os.getenv("LLM_PROVIDER", default_provider)).lower()
-        self.model = model or os.getenv("LLM_MODEL", "qwen/qwen3.8-27b" if self.provider == "groq" else "gemini-3.5-flash-lite")
+        self.model = model or os.getenv("LLM_MODEL", DEFAULT_LLM_MODEL if self.provider == "groq" else "gemini-3.5-flash-lite")
         self.api_key = api_key or os.getenv("LLM_API_KEY", "") or os.getenv("GROQ_API_KEY", "")
         self.base_url = base_url or os.getenv("LLM_BASE_URL", "")
 
