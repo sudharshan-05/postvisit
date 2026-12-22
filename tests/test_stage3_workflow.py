@@ -528,3 +528,25 @@ def test_audio_guardrail_flags_silent_and_nan_torch_tensor():
     bad = torch.zeros(1, 16000)
     bad[0, 5] = float("nan")
     assert AudioQualityGuardrail().validate(bad, 16000).error_code == "AUDIO_CORRUPTED_VALUES"
+
+
+# -----------------------------------------------------------------------------
+# A crashed worker job must end as failed (found in Step C: the guardrail crash
+# left the consultation 'queued' forever because the worker only logged it).
+# -----------------------------------------------------------------------------
+def test_worker_crash_marks_consultation_and_workflow_failed():
+    c_repo = get_consultation_repository()
+    w_repo = get_workflow_repository()
+    cid = str(uuid.uuid4())
+    c_repo.create(consultation_id=cid, original_filename="crash.wav", media_type="audio/wav")
+    run = w_repo.create_workflow_run(consultation_id=cid, workflow_version="1.0.0", metadata={})
+
+    orch = MagicMock()
+    orch.consultation_repo = c_repo
+    orch.workflow_repo = w_repo
+    orch.execute_workflow.side_effect = TypeError("boom")
+    worker = BackgroundWorker(orchestrator=orch, max_workers=1)
+    worker._job_wrapper(cid, run["id"], "x.wav", "crash.wav", "audio/wav", "ta")
+
+    assert c_repo.get_by_id(cid)["status"] == "failed"
+    assert w_repo.get_workflow_run_by_consultation(cid)["status"] == "FAILED"

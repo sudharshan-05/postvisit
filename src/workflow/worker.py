@@ -93,6 +93,22 @@ class BackgroundWorker:
                 f"Unhandled exception in background worker for consultation [{consultation_id}]: {e}",
                 exc_info=True
             )
+            self._mark_failed(consultation_id, workflow_run_id, e)
+
+    def _mark_failed(self, consultation_id: str, workflow_run_id: str, exc: Exception) -> None:
+        """A crashed job must end as FAILED, not stay queued/processing forever."""
+        message = f"Processing stopped by an internal error ({type(exc).__name__}). Please re-upload."
+        try:
+            self.orchestrator.consultation_repo.update_failed(
+                consultation_id=consultation_id, error_code="WORKER_CRASH", error_message=message)
+        except Exception as update_err:
+            logger.error(f"Could not mark consultation [{consultation_id}] failed: {update_err}")
+        try:
+            self.orchestrator.workflow_repo.update_workflow_run_status(
+                workflow_run_id=workflow_run_id, status="FAILED",
+                error_code="WORKER_CRASH", error_message=f"{type(exc).__name__}: {str(exc)[:500]}")
+        except Exception as update_err:
+            logger.error(f"Could not mark workflow run [{workflow_run_id}] failed: {update_err}")
 
     def startup(self) -> None:
         """Startup hook: runs crash recovery on pending/interrupted workflows."""
