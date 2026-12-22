@@ -6,6 +6,7 @@ Enforces role-based access control, physician review gates, and deterministic va
 
 import logging
 from typing import Optional, List, Dict, Any
+from pydantic import ValidationError as PydanticValidationError
 from fastapi import APIRouter, Depends, Header, Query, Path, status
 from fastapi.responses import JSONResponse
 
@@ -75,6 +76,9 @@ async def generate_patient_summary_endpoint(
             caller_id=auth["caller_id"]
         )
         return summary
+    except PydanticValidationError:
+        # A response-model bug is a server error, not 'not found' / 'bad request'.
+        raise
     except ValueError as ve:
         logger.warning(f"Summary generation rejected: {ve}")
         return JSONResponse(
@@ -145,6 +149,9 @@ async def get_summary_endpoint(
             status_code=status.HTTP_403_FORBIDDEN,
             content={"error": {"code": "ACCESS_DENIED", "message": str(pe)}}
         )
+    except PydanticValidationError:
+        # A response-model bug is a server error, not 'not found' / 'bad request'.
+        raise
     except ValueError as ve:
         return JSONResponse(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -190,6 +197,9 @@ async def review_summary_endpoint(
             caller_role=auth["role"]
         )
         return updated
+    except PydanticValidationError:
+        # A response-model bug is a server error, not 'not found' / 'bad request'.
+        raise
     except ValueError as ve:
         return JSONResponse(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -278,6 +288,9 @@ async def get_summary_history_endpoint(
             caller_role=auth["role"]
         )
         return {"summary_id": summary_id, "history": history, "total": len(history)}
+    except PydanticValidationError:
+        # A response-model bug is a server error, not 'not found' / 'bad request'.
+        raise
     except ValueError as ve:
         return JSONResponse(
             status_code=status.HTTP_404_NOT_FOUND,

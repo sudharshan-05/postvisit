@@ -16,6 +16,7 @@ import logging
 from typing import Dict, Any, List, Optional
 import io
 
+from pydantic import ValidationError as PydanticValidationError
 from fastapi import (
     APIRouter,
     Depends,
@@ -91,6 +92,9 @@ async def get_patient_profile_endpoint(
     pid = enforce_patient_access(auth, patient_id)
     try:
         return service.get_patient_profile(pid)
+    except PydanticValidationError:
+        # A response-model bug is a server error, not 'not found' / 'bad request'.
+        raise
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
 
@@ -112,6 +116,9 @@ async def get_health_overview_endpoint(
     pid = enforce_patient_access(auth, patient_id)
     try:
         return service.get_health_overview(pid)
+    except PydanticValidationError:
+        # A response-model bug is a server error, not 'not found' / 'bad request'.
+        raise
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
 
@@ -144,6 +151,9 @@ async def get_last_visit_summary_endpoint(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={"code": "FORBIDDEN", "message": str(pe)}
         )
+    except PydanticValidationError:
+        # A response-model bug is a server error, not 'not found' / 'bad request'.
+        raise
     except ValueError as ve:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -290,6 +300,9 @@ async def upload_lab_report_endpoint(
             consultation_id=consultation_id,
             patient_notes=patient_notes
         )
+    except PydanticValidationError:
+        # A response-model bug is a server error, not 'not found' / 'bad request'.
+        raise
     except ValueError as ve:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
 
@@ -318,6 +331,9 @@ async def download_lab_report_endpoint(
         )
     except PermissionError as pe:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(pe))
+    except PydanticValidationError:
+        # A response-model bug is a server error, not 'not found' / 'bad request'.
+        raise
     except ValueError as ve:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(ve))
 
@@ -344,6 +360,9 @@ async def confirm_lab_report_endpoint(
         )
     except PermissionError as pe:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(pe))
+    except PydanticValidationError:
+        # A response-model bug is a server error, not 'not found' / 'bad request'.
+        raise
     except ValueError as ve:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(ve))
 
@@ -406,6 +425,9 @@ async def voice_transcribe_endpoint(
             content_type=audio.content_type or "audio/webm",
             language=language
         )
+    except PydanticValidationError:
+        # A response-model bug is a server error, not 'not found' / 'bad request'.
+        raise
     except ValueError as ve:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
     except Exception as e:

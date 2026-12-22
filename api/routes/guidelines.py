@@ -5,6 +5,7 @@ Provides REST routes for guideline evaluation, provenance retrieval, and physici
 
 import logging
 from typing import Optional, Dict, Any
+from pydantic import ValidationError as PydanticValidationError
 from fastapi import APIRouter, Depends, Header, Query, Path, status
 from fastapi.responses import JSONResponse
 
@@ -104,6 +105,9 @@ async def cross_reference_guidelines_endpoint(
             caller_role=auth["role"]
         )
         return res
+    except PydanticValidationError:
+        # A response-model bug is a server error, not 'not found' / 'bad request'.
+        raise
     except ValueError as ve:
         return JSONResponse(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -153,6 +157,9 @@ async def review_guideline_finding_endpoint(
             caller_role=auth["role"]
         )
         return review
+    except PydanticValidationError:
+        # A response-model bug is a server error, not 'not found' / 'bad request'.
+        raise
     except ValueError as ve:
         return JSONResponse(
             status_code=status.HTTP_400_BAD_REQUEST,

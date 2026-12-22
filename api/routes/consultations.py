@@ -11,6 +11,7 @@ import tempfile
 from pathlib import Path
 from typing import Optional, Union
 
+from pydantic import ValidationError as PydanticValidationError
 from fastapi import APIRouter, UploadFile, File, Form, Depends, Query, status
 from fastapi.responses import JSONResponse
 
@@ -369,6 +370,9 @@ async def submit_doctor_review(
             content={"error": {"code": "UNSUPPORTED_ITEMS_UNRESOLVED", "message": str(uf),
                                "unsupported_items": uf.flags}}
         )
+    except PydanticValidationError:
+        # A response-model bug is a server error, not 'not found' / 'bad request'.
+        raise
     except ValueError as ve:
         return JSONResponse(
             status_code=status.HTTP_400_BAD_REQUEST,

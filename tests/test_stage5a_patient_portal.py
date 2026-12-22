@@ -533,3 +533,24 @@ def test_last_visit_summary_with_extractor_follow_up_dict(setup_test_patient_por
     overview = client.get("/api/v1/patient/overview",
                           headers={"X-User-Role": "patient", "X-User-Id": "PT-89241"})
     assert overview.status_code == 200, overview.text
+
+
+# -----------------------------------------------------------------------------
+# A record that breaks the response model is a server error, not "not found".
+# Found in Step C: the follow_up shape bug reached the patient as HTTP 404.
+# -----------------------------------------------------------------------------
+def test_response_model_error_is_500_not_404(setup_test_patient_portal, monkeypatch):
+    from pydantic import BaseModel, ValidationError
+
+    class _Strict(BaseModel):
+        x: int
+
+    def broken(*a, **kw):
+        _Strict(x="not-an-int")
+
+    monkeypatch.setattr(PatientService, "get_last_visit_summary", broken)
+    no_raise = TestClient(app, raise_server_exceptions=False)
+    resp = no_raise.get("/api/v1/patient/last-visit",
+                        headers={"X-User-Role": "patient", "X-User-Id": "PT-89241"})
+    assert resp.status_code == 500
+    assert resp.json()["error"]["code"] == "INTERNAL_SERVER_ERROR"

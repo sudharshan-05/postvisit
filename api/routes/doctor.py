@@ -14,6 +14,7 @@ Provides physician-facing endpoints:
 
 import logging
 from typing import Dict, Any, List, Optional
+from pydantic import ValidationError as PydanticValidationError
 from fastapi import (
     APIRouter,
     Depends,
@@ -155,6 +156,9 @@ async def get_patient_quick_summary(
             consultation_id=consultation_id,
             doctor_id=auth["caller_id"]
         )
+    except PydanticValidationError:
+        # A response-model bug is a server error, not 'not found' / 'bad request'.
+        raise
     except ValueError as ve:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -211,6 +215,9 @@ async def review_lab_report(
             review_req=payload
         )
         return updated
+    except PydanticValidationError:
+        # A response-model bug is a server error, not 'not found' / 'bad request'.
+        raise
     except ValueError as ve:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -238,6 +245,9 @@ async def get_consultation_guidelines(
     """
     try:
         return doctor_service.get_guideline_cross_reference(consultation_id)
+    except PydanticValidationError:
+        # A response-model bug is a server error, not 'not found' / 'bad request'.
+        raise
     except ValueError as ve:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -269,6 +279,9 @@ async def review_guideline_finding(
             doctor_name=auth["doctor_name"],
             review_req=payload
         )
+    except PydanticValidationError:
+        # A response-model bug is a server error, not 'not found' / 'bad request'.
+        raise
     except ValueError as ve:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -303,6 +316,9 @@ async def doctor_ask_ai(
             query=payload.query,
             context_type=payload.context_type
         )
+    except PydanticValidationError:
+        # A response-model bug is a server error, not 'not found' / 'bad request'.
+        raise
     except ValueError as ve:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -358,6 +374,9 @@ async def confirm_doctor_voice_note(
             doctor_id=auth["caller_id"],
             doctor_name=auth["doctor_name"]
         )
+    except PydanticValidationError:
+        # A response-model bug is a server error, not 'not found' / 'bad request'.
+        raise
     except ValueError as ve:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -385,6 +404,9 @@ async def get_consultation_timeline(
     """
     try:
         return doctor_service.get_consultation_timeline(consultation_id)
+    except PydanticValidationError:
+        # A response-model bug is a server error, not 'not found' / 'bad request'.
+        raise
     except ValueError as ve:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -487,6 +509,9 @@ async def update_consultation_transcript_endpoint(
             doctor_name=auth.get("doctor_name", "Dr. A. Ramanathan"),
             req=payload
         )
+    except PydanticValidationError:
+        # A response-model bug is a server error, not 'not found' / 'bad request'.
+        raise
     except ValueError as ve:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(ve))
 
@@ -517,6 +542,9 @@ async def update_consultation_vitals_endpoint(
             doctor_name=auth.get("doctor_name", "Dr. A. Ramanathan"),
             req=payload
         )
+    except PydanticValidationError:
+        # A response-model bug is a server error, not 'not found' / 'bad request'.
+        raise
     except ValueError as ve:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(ve))
 
