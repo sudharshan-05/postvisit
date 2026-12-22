@@ -155,6 +155,38 @@ def test_weaker_misspelling_still_gets_the_clear_suggestion():
     assert [(f["check"], f["suggestions"]) for f in flags] == [("spelling", ["Cetirizine"])]
 
 
+def test_doctor_types_the_correct_name_for_a_misheard_word():
+    # The Tamil model wrote amlodipine as "Ambertai". The panel's name box sends the
+    # typed name; the server re-checks it like any other name.
+    sentence = "ஆம்பர்டை ஃபைவ் எம்ஜி தினமும் காலை உணவுக்கு முன் எடுத்துக்கொள்ளுங்கள்"
+    heard = {"name": "Ambertai", "strength": "5 mg", "source_text": sentence}
+    cid = _seed([heard], sentence)
+    r = client.post(f"/api/v1/consultations/{cid}/review", headers=DOCTOR, json={"decision": "approved"})
+    assert r.status_code == 409
+    assert [f["id"] for f in r.json()["error"]["unsupported_items"]] == ["ambertai:spelling"]
+
+    record = get_consultation_repository().get_by_id(cid)["medical_record"]
+
+    # A typo in the typed name is caught and answered with the known medicine.
+    typo = {**record, "medications": [{**heard, "name": "Amlodipin"}]}
+    r = client.post(f"/api/v1/consultations/{cid}/review", headers=DOCTOR,
+                    json={"decision": "amended", "corrected_medical_record": typo,
+                          "confirmed_unsupported_item_ids": ["amlodipin:name"]})
+    assert r.status_code == 409
+    flags = r.json()["error"]["unsupported_items"]
+    assert [(f["id"], f["suggestions"]) for f in flags] == [("amlodipin:spelling", ["Amlodipine"])]
+
+    # The correct name signs off; the doctor's correction is recorded as theirs.
+    fixed = {**record, "medications": [{**heard, "name": "Amlodipine"}]}
+    r = client.post(f"/api/v1/consultations/{cid}/review", headers=DOCTOR,
+                    json={"decision": "amended", "corrected_medical_record": fixed,
+                          "confirmed_unsupported_item_ids": ["amlodipine:name"]})
+    assert r.status_code == 200, r.text
+    saved = get_consultation_repository().get_by_id(cid)["medical_record"]
+    assert saved["medications"][0]["name"] == "Amlodipine"
+    assert [(c["id"], c["confirmed_by"]) for c in saved["doctor_confirmed_items"]] == [("amlodipine:name", "Dr. Gate")]
+
+
 def test_unknown_name_blocks_without_a_guess():
     # No clear sound-alike: no suggestion, but sign-off still needs the doctor.
     for name in ("Amoxi", "Paracet", "Xyzolin"):

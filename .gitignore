@@ -52,3 +52,6 @@ test*_medical.json
 test*_full_output.json
 baseline_transcript.json
 improved_transcript.json
+
+# Results from the owner's own recordings: never committed
+reports/private/
