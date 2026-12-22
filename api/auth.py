@@ -20,7 +20,7 @@ from typing import Optional, Dict, Any
 from functools import lru_cache
 
 import jwt as pyjwt
-from fastapi import Header, HTTPException, status, Depends, Query
+from fastapi import Header, HTTPException, status, Depends, Query, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
 logger = logging.getLogger("postvisit.auth")
@@ -175,7 +175,20 @@ def is_test_env() -> bool:
     return os.getenv("APP_ENV", "production").lower() in ("test", "testing")
 
 
+# Test identities (X-User-Role headers, no token) are honoured only for requests
+# from this machine. The demo web app has no real login yet and relies on them;
+# if APP_ENV=test ever reaches a server, remote callers get 401 instead of being
+# treated as a doctor. "testclient" is FastAPI's in-process test client.
+LOCAL_CLIENT_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}
+
+
+def _is_local_request(request: Optional[Request]) -> bool:
+    host = request.client.host if request is not None and request.client else None
+    return host in LOCAL_CLIENT_HOSTS
+
+
 async def get_verified_user(
+    request: Request,
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(_bearer_scheme),
     x_user_role: Optional[str] = Header(default=None, alias="X-User-Role"),
     x_user_id: Optional[str] = Header(default=None, alias="X-User-Id"),
@@ -195,7 +208,8 @@ async def get_verified_user(
     In TEST ENVIRONMENT (APP_ENV=test):
     - If a Bearer token is provided, it is cryptographically verified against SUPABASE_JWT_SECRET.
     - If no Bearer token is provided, test-suite headers (X-User-Role / X-User-Id / X-Doctor-Name)
-      or test query params (?role=) are accepted via the test-only identity provider to allow isolated mock testing.
+      or test query params (?role=) are accepted via the test-only identity provider to allow isolated mock testing,
+      but only from this machine (see LOCAL_CLIENT_HOSTS).
     """
     if credentials is not None and credentials.credentials:
         token = credentials.credentials
@@ -213,7 +227,7 @@ async def get_verified_user(
         }
 
     # No credentials provided
-    if is_test_env():
+    if is_test_env() and _is_local_request(request):
         # Safe test-only identity provider for automated test suites
         role = (role_param or x_user_role or "doctor").lower().strip()
         uid = x_user_id or ("dr_rajesh_sharma" if role in ("doctor", "physician", "clinician", "admin") else "PT-89241")

@@ -3,15 +3,21 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth/context";
-import { Activity, Stethoscope, HeartHandshake, ShieldCheck, ArrowRight } from "lucide-react";
+import { Activity, Stethoscope, HeartHandshake, TriangleAlert, ArrowRight } from "lucide-react";
 import { toast } from "sonner";
+
+// Demo sign-in. There is no real login yet: the API accepts these identities
+// only when it runs with APP_ENV=test, and only from the same computer
+// (api/auth.py). No password is checked, so the page does not ask for one.
+const DEMO_USERS = {
+  doctor: { name: "Dr. A. Ramanathan", kind: "demo doctor" },
+  patient: { name: "Ananya Patel", kind: "demo patient" },
+} as const;
 
 export default function LoginPage() {
   const router = useRouter();
   const { login } = useAuth();
   const [role, setRole] = useState<"doctor" | "patient">("doctor");
-  const [email, setEmail] = useState("dr.ramanathan@postvisit.ai");
-  const [password, setPassword] = useState("••••••••");
   const [isLoading, setIsLoading] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -55,10 +61,7 @@ export default function LoginPage() {
         <div className="grid grid-cols-2 gap-1 rounded-2xl bg-[#F7F9F8] p-1.5 border border-[#E3ECE9] mb-6">
           <button
             type="button"
-            onClick={() => {
-              setRole("doctor");
-              setEmail("dr.ramanathan@postvisit.ai");
-            }}
+            onClick={() => setRole("doctor")}
             className={`flex items-center justify-center gap-2 rounded-xl py-2 text-xs font-semibold transition ${
               role === "doctor"
                 ? "bg-white text-[#123B35] shadow-xs border border-[#E3ECE9]"
@@ -70,10 +73,7 @@ export default function LoginPage() {
           </button>
           <button
             type="button"
-            onClick={() => {
-              setRole("patient");
-              setEmail("ananya.patel@patient.postvisit.ai");
-            }}
+            onClick={() => setRole("patient")}
             className={`flex items-center justify-center gap-2 rounded-xl py-2 text-xs font-semibold transition ${
               role === "patient"
                 ? "bg-white text-[#123B35] shadow-xs border border-[#E3ECE9]"
@@ -87,38 +87,9 @@ export default function LoginPage() {
 
         {/* Credentials Form */}
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="text-xs font-semibold text-[#172B28] block mb-1">
-              Registered Medical Email
-            </label>
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-              className="w-full rounded-xl border border-[#E3ECE9] bg-[#F7F9F8] p-3 text-xs text-[#172B28] focus:border-[#0D9488] focus:bg-white focus:outline-none transition"
-            />
-          </div>
-
-          <div>
-            <label className="text-xs font-semibold text-[#172B28] block mb-1">
-              Password
-            </label>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              className="w-full rounded-xl border border-[#E3ECE9] bg-[#F7F9F8] p-3 text-xs text-[#172B28] focus:border-[#0D9488] focus:bg-white focus:outline-none transition"
-            />
-          </div>
-
-          <div className="flex items-center justify-between text-xs text-[#5F736F]">
-            <label className="flex items-center gap-2">
-              <input type="checkbox" defaultChecked className="rounded text-[#0D9488]" />
-              <span>Remember secure session</span>
-            </label>
-            <a href="#" className="hover:text-[#0D9488]">Forgot password?</a>
+          <div className="rounded-xl border border-[#E3ECE9] bg-[#F7F9F8] p-3 text-xs text-[#172B28]">
+            You will sign in as <span className="font-semibold">{DEMO_USERS[role].name}</span>{" "}
+            <span className="text-[#5F736F]">({DEMO_USERS[role].kind})</span>.
           </div>
 
           <button
@@ -133,8 +104,8 @@ export default function LoginPage() {
 
         {/* Sandbox Badge */}
         <div className="mt-6 flex items-center justify-center gap-1.5 text-[11px] text-[#5F736F] border-t border-[#E3ECE9] pt-4">
-          <ShieldCheck className="h-4 w-4 text-[#16A34A]" />
-          <span>Connected to Verified Sandbox Backend (Stage 1–5B)</span>
+          <TriangleAlert className="h-4 w-4 shrink-0 text-[#B45309]" />
+          <span>Demo sign-in: no password is checked. Works only on this computer with the API in test mode.</span>
         </div>
       </div>
     </div>

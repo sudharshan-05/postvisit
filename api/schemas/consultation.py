@@ -139,6 +139,7 @@ class HealthResponse(BaseModel):
     service: str = Field(default="PostVisit AI API", description="Service identifier")
     version: str = Field(default="1.0.0", description="API semver")
     storage: Optional[str] = Field(default=None, description="Storage mode found at startup: supabase, in_memory or unreachable")
+    auth: Optional[str] = Field(default=None, description="'tokens' (production) or 'test-headers-local-only' (APP_ENV=test)")
 
 
 class RootResponse(BaseModel):

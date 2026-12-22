@@ -56,6 +56,13 @@ async def lifespan(app: FastAPI):
     from api.storage_check import enforce_storage_policy
     app.state.storage = enforce_storage_policy()  # refuses to start in production if storage is unsafe
 
+    from api.auth import is_test_env
+    if is_test_env():
+        logger.warning("!" * 60)
+        logger.warning("APP_ENV=test: requests WITHOUT a login token from this machine are accepted "
+                       "as the doctor/patient named in X-User-Role headers. Never deploy like this.")
+        logger.warning("!" * 60)
+
     from src.workflow.worker import get_background_worker
     worker = get_background_worker()
     worker.startup()
@@ -99,12 +106,15 @@ app.add_middleware(
     description="Rapid health check endpoint. Does NOT load ML models or trigger the AI pipeline."
 )
 async def health_check():
+    from api.auth import is_test_env
     storage = getattr(app.state, "storage", None) or {}
+    test_auth = is_test_env()
     return HealthResponse(
         status="ok" if storage.get("ok", True) else "degraded",
         service="PostVisit AI API",
         version=settings.VERSION,
-        storage=storage.get("mode")
+        storage=storage.get("mode"),
+        auth="test-headers-local-only" if test_auth else "tokens",
     )
 
 
