@@ -84,7 +84,10 @@ class PatientSummaryCreateRequest(BaseModel):
     """
     Request payload to generate a patient summary.
     """
-    target_language: str = Field(default="en", description="Target language ('en', 'ta', 'kn', 'te', 'ml')")
+    target_language: Optional[str] = Field(
+        default=None,
+        description="Target language ('en', 'ta', 'kn', 'te', 'ml'). Default: the consultation's language."
+    )
     idempotency_key: Optional[str] = Field(default=None, description="Optional key to prevent duplicate runs")
 
 

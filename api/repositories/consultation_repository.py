@@ -165,7 +165,9 @@ class ConsultationRepository:
         self,
         consultation_id: str,
         original_filename: str,
-        media_type: str
+        media_type: str,
+        patient_id: Optional[str] = None,
+        language: str = "ta"
     ) -> Dict[str, Any]:
         """
         Initializes a new consultation row in Supabase database with status='processing'.
@@ -183,6 +185,8 @@ class ConsultationRepository:
             "validation_result": None,
             "error_code": None,
             "error_message": None,
+            "patient_id": patient_id,
+            "language": language,
             "created_at": now_iso,
             "updated_at": now_iso
         }

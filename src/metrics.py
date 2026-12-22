@@ -17,18 +17,18 @@ Definitions (stated in every report so the numbers can be read correctly):
   matches at most once.
 - Strength accuracy: share of matched medications whose strength (number plus
   unit, e.g. "650 mg") equals the gold strength after normalisation.
-- Unsupported medication ("hallucination"): an extracted medication whose
-  source_text evidence is missing, or whose source_text tokens are not at least
-  80% present in the ASR transcript the extractor was given. This checks that
-  the evidence exists in the transcript; it does not check that the evidence
-  says what the extracted fields say.
+- Unsupported medication ("hallucination"): an extracted medication with at
+  least one flag from the product's own guard,
+  src/guardrails/grounding_guardrail.py: its supporting sentence is missing or
+  not in the transcript, its name is not said in that sentence (cross-script
+  consonant-skeleton match), or its strength number is not said in it. These
+  are the same flags that block doctor sign-off.
 """
 
 import re
 import unicodedata
 from typing import Any, Dict, List, Optional, Sequence
 
-EVIDENCE_TOKEN_THRESHOLD = 0.8
 
 
 def normalize(text: Optional[str]) -> str:
@@ -108,18 +108,13 @@ def medication_scores(predicted: List[Dict[str, Any]], gold: List[Dict[str, Any]
 
 
 def unsupported_medications(predicted: List[Dict[str, Any]], transcript: str) -> List[Dict[str, Any]]:
-    transcript_tokens = set(normalize(transcript).split())
-    out = []
-    for p in predicted or []:
-        ev = normalize(p.get("source_text"))
-        if not ev:
-            out.append({"name": p.get("name"), "reason": "no source_text evidence"})
-            continue
-        toks = ev.split()
-        share = sum(1 for t in toks if t in transcript_tokens) / len(toks)
-        if share < EVIDENCE_TOKEN_THRESHOLD:
-            out.append({"name": p.get("name"), "reason": f"only {share:.0%} of evidence tokens in transcript"})
-    return out
+    """One entry per medication with at least one grounding flag."""
+    from src.guardrails.grounding_guardrail import check_medications
+
+    by_index: Dict[int, List[str]] = {}
+    for f in check_medications(predicted or [], transcript):
+        by_index.setdefault(f["medication_index"], []).append(f["reason"])
+    return [{"name": (predicted[i] or {}).get("name"), "reasons": reasons} for i, reasons in sorted(by_index.items())]
 
 
 def percentile(values: List[float], q: float) -> Optional[float]:

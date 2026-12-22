@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 from typing import Optional, Union
 
-from fastapi import APIRouter, UploadFile, File, Depends, Query, status
+from fastapi import APIRouter, UploadFile, File, Form, Depends, Query, status
 from fastapi.responses import JSONResponse
 
 from api.config import Settings, get_settings
@@ -37,6 +37,8 @@ from api.services.consultation_service import (
 from api.auth import require_doctor
 
 logger = logging.getLogger("postvisit.routes.consultations")
+
+SUPPORTED_LANGUAGES = {"ta", "en"}
 
 # Every consultation route is clinician-only: upload, read, transcript edits, sign-off.
 router = APIRouter(
@@ -89,9 +91,26 @@ async def process_consultation(
         default=False,
         description="Set True to block synchronously until processing completes (Stage 2 legacy)"
     ),
+    language: str = Form(
+        default="ta",
+        description="Spoken language of the consultation: 'ta' (Tamil, IndicConformer) or 'en' (English, Whisper)"
+    ),
+    patient_id: Optional[str] = Form(
+        default=None,
+        description="Patient this consultation belongs to; the patient portal shows it only to this patient"
+    ),
     settings: Settings = Depends(get_settings),
     consultation_service: ConsultationService = Depends(get_consultation_service)
 ):
+    language = (language or "ta").strip().lower()
+    if language not in SUPPORTED_LANGUAGES:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content={"error": {"code": "UNSUPPORTED_LANGUAGE",
+                               "message": "language must be 'ta' (Tamil) or 'en' (English)."}}
+        )
+    patient_id = (patient_id or "").strip() or None
+
     original_filename = file.filename or ""
     if not original_filename.strip():
         return JSONResponse(
@@ -159,7 +178,9 @@ async def process_consultation(
             result = consultation_service.process_consultation(
                 local_temp_file_path=str(temp_file_path),
                 original_filename=original_filename,
-                media_type=media_type
+                media_type=media_type,
+                language=language,
+                patient_id=patient_id
             )
             return result
 
@@ -167,7 +188,9 @@ async def process_consultation(
         enqueue_res = consultation_service.start_background_workflow(
             local_temp_file_path=str(temp_file_path),
             original_filename=original_filename,
-            media_type=media_type
+            media_type=media_type,
+            language=language,
+            patient_id=patient_id
         )
         return enqueue_res
 

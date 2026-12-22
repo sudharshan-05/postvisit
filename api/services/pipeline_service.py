@@ -65,7 +65,8 @@ class PipelineService:
         self,
         file_path: str,
         original_filename: str,
-        content_type: Optional[str] = None
+        content_type: Optional[str] = None,
+        language: str = "ta"
     ) -> ConsultationResponse:
         """
         Processes an uploaded consultation media file through the end-to-end pipeline:
@@ -93,7 +94,7 @@ class PipelineService:
         logger.info(f"Executing PostVisit clinical pipeline [consultation_id={consultation_id}]...")
         pipeline_output = run_pipeline(
             media_path=str(path_obj),
-            language="ta",
+            language=language,
             strategy="ctc",
             debug=False
         )

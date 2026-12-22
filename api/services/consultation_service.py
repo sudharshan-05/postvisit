@@ -91,7 +91,8 @@ class ConsultationService:
         local_temp_file_path: str,
         original_filename: str,
         media_type: str,
-        language: str = "ta"
+        language: str = "ta",
+        patient_id: Optional[str] = None
     ) -> WorkflowEnqueueResponse:
         """
         Executes Stage 3 asynchronous workflow initiation:
@@ -111,7 +112,9 @@ class ConsultationService:
         self.repository.create(
             consultation_id=consultation_id,
             original_filename=original_filename,
-            media_type=media_type
+            media_type=media_type,
+            patient_id=patient_id,
+            language=language
         )
         if self.repository.is_connected:
             try:
@@ -167,7 +170,9 @@ class ConsultationService:
         self,
         local_temp_file_path: str,
         original_filename: str,
-        media_type: str
+        media_type: str,
+        language: str = "ta",
+        patient_id: Optional[str] = None
     ) -> ConsultationResponse:
         """
         Executes the Stage 2 synchronous consultation lifecycle:
@@ -184,7 +189,9 @@ class ConsultationService:
         self.repository.create(
             consultation_id=consultation_id,
             original_filename=original_filename,
-            media_type=media_type
+            media_type=media_type,
+            patient_id=patient_id,
+            language=language
         )
 
         storage_path = None
@@ -200,7 +207,8 @@ class ConsultationService:
             pipeline_result: ConsultationResponse = self.pipeline_service.process(
                 file_path=local_temp_file_path,
                 original_filename=original_filename,
-                content_type=media_type
+                content_type=media_type,
+                language=language
             )
 
             transcript_data = [t.model_dump() for t in pipeline_result.transcript]

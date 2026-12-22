@@ -296,7 +296,10 @@ DOCTOR_LEXICON = [
     r"கவலைப்பட\s*வேண்டாம்|சரி\s*கவலைப்பட|ரெஸ்ட்\s*எடுங்க|தண்ணி\s*குடிங்க",
     r"check\s*பண்ணுங்க|பரிசோதனை|டெஸ்ட்|test|hba1c|ecg|blood\s*sugar",
     r"check-up|follow-up|ஒரு\s*வாரம்\s*கழித்து|அடுத்த\s*வாரம்|திருப்பி\s*வாங்க|பார்க்கறோம்",
-    r"தொடர்ந்து\s*எடுத்துக்கோங்க|அஞ்சு\s*நாள்|வாரத்துக்கு\s*ஒரு\s*முறை"
+    r"தொடர்ந்து\s*எடுத்துக்கோங்க|அஞ்சு\s*நாள்|வாரத்துக்கு\s*ஒரு\s*முறை",
+    # English consultations (Whisper path)
+    r"\btake\b|times a day|once a day|twice a day|after food|before food|for \d+ days|for (five|seven|ten) days",
+    r"\bcome back\b|\bget (a|an)\b.*\btest\b|drink plenty|what brings you|\bany (cough|fever|pain)\b"
 ]
 
 PATIENT_LEXICON = [
@@ -304,7 +307,9 @@ PATIENT_LEXICON = [
     r"காய்ச்சல்\s*இருக்கு|ஃபீவர்|fever|பாடி\s*பெயின்|body\s*pain|ஹெட்ேக்|headache|தலைவலி",
     r"சாப்பிட\s*முடியல|சாப்பிடவும்\s*கொஞ்சம்\s*கஷ்டமாக|கஷ்டமாக\s*இருக்குது|வலிக்குது|தூக்கம்\s*வரல",
     r"மூணு\s*நாளா|ரெண்டு\s*நாளா|நேத்துல\s*இருந்து|2\s*days|3\s*days",
-    r"சரிங்க\s*டாக்டர்|ஆமாங்க\s*டாக்டர்|சரி\s*டாக்டர்"
+    r"சரிங்க\s*டாக்டர்|ஆமாங்க\s*டாக்டர்|சரி\s*டாக்டர்",
+    # English consultations (Whisper path)
+    r"\bi have\b|\bi('ve| have) had\b|\bmy\b|thank you,? doctor|should i\b|do i need\b"
 ]
 
 
@@ -387,21 +392,29 @@ def diarize_and_transcribe(
         min_change_duration_sec=min_change_duration
     )
 
-    # Step 4: Transcribe merged turns with IndicConformer ASR
-    model = get_model()
+    # Step 4: Transcribe merged turns. IndicConformer has no English, so English
+    # consultations use Whisper (src/asr_english.py); Indian languages use IndicConformer.
+    is_english = (language or "").lower().startswith("en")
+    if is_english:
+        from src.asr_english import transcribe_english
+    else:
+        model = get_model()
     transcribed_turns = []
 
     for turn in merged_turns:
         seg_audio = turn["audio"]
-        with torch.no_grad():
-            output = model(seg_audio, language, decoding=strategy)
-
-        if isinstance(output, (list, tuple)):
-            text = output[0] if len(output) > 0 else ""
-        elif isinstance(output, dict):
-            text = output.get("text", str(output))
+        if is_english:
+            text = transcribe_english(seg_audio)
         else:
-            text = str(output)
+            with torch.no_grad():
+                output = model(seg_audio, language, decoding=strategy)
+
+            if isinstance(output, (list, tuple)):
+                text = output[0] if len(output) > 0 else ""
+            elif isinstance(output, dict):
+                text = output.get("text", str(output))
+            else:
+                text = str(output)
 
         cleaned_text = text.strip()
         if cleaned_text:

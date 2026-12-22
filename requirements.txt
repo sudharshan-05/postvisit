@@ -19,3 +19,4 @@ python-multipart>=0.0.9
 pytest>=8.0.0
 supabase>=2.30.0
 
+faster-whisper==1.2.1  # English ASR (Whisper large-v3-turbo, MIT); Tamil stays on IndicConformer

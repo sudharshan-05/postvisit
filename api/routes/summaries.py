@@ -58,7 +58,12 @@ async def generate_patient_summary_endpoint(
     auth: Dict[str, str] = Depends(get_caller_identity),
     summary_service: SummaryService = Depends(get_summary_service)
 ):
-    target_lang = payload.target_language if payload else "en"
+    target_lang = payload.target_language if payload and payload.target_language else None
+    if not target_lang:
+        # Default: the patient reads the summary in the language the consultation was held in.
+        from api.repositories.consultation_repository import get_consultation_repository
+        row = get_consultation_repository().get_by_id(consultation_id) or {}
+        target_lang = row.get("language") or "en"
     idempotency_key = payload.idempotency_key if payload else None
 
     try:
