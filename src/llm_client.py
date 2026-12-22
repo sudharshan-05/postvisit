@@ -24,6 +24,13 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 ENV_PATH = PROJECT_ROOT / ".env"
 load_dotenv(dotenv_path=ENV_PATH)
 
+PROVIDER_URLS = {
+    "groq": "https://api.groq.com/openai/v1/chat/completions",
+    "openai": "https://api.openai.com/v1/chat/completions",
+    "nvidia": "https://integrate.api.nvidia.com/v1/chat/completions",
+}
+DEFAULT_NVIDIA_MODEL = "meta/llama-3.3-70b-instruct"
+
 
 class LLMClient:
     """
@@ -85,7 +92,7 @@ class LLMClient:
                 max_retries=max_retries,
                 timeout=timeout
             )
-        elif self.provider in ["openai", "groq", "custom"]:
+        elif self.provider in ["openai", "groq", "nvidia", "custom"]:
             return self._generate_openai_compatible_json(
                 system_prompt=system_prompt,
                 user_prompt=user_prompt,
@@ -183,10 +190,7 @@ class LLMClient:
         """
         base_url = self.base_url
         if not base_url:
-            if self.provider == "groq":
-                base_url = "https://api.groq.com/openai/v1/chat/completions"
-            else:
-                base_url = "https://api.openai.com/v1/chat/completions"
+            base_url = PROVIDER_URLS.get(self.provider, PROVIDER_URLS["openai"])
 
         headers = {
             "Authorization": f"Bearer {self.api_key}",
@@ -199,8 +203,11 @@ class LLMClient:
                 {"role": "user", "content": user_prompt}
             ],
             "temperature": temperature,
-            "response_format": {"type": "json_object"}
         }
+        # NVIDIA's hosted models do not all accept response_format; the prompt asks
+        # for JSON and _parse_json_text strips any wrapping.
+        if self.provider != "nvidia":
+            payload["response_format"] = {"type": "json_object"}
 
         last_error = None
         for attempt in range(1, max_retries + 1):
@@ -212,6 +219,12 @@ class LLMClient:
                     data = response.json()
                     raw_text = data["choices"][0]["message"]["content"]
                     return self._parse_json_text(raw_text)
+
+                if response.status_code == 429 and "per day" in response.text:
+                    # Daily quota exhausted: retrying cannot succeed today. Fail fast
+                    # so the provider chain moves on to the next provider.
+                    last_error = f"API Error (HTTP 429, daily quota): {response.text[:200]}"
+                    break
 
                 if response.status_code in [429, 503, 500]:
                     last_error = f"API Error (HTTP {response.status_code}): {response.text[:200]}"
@@ -299,3 +312,65 @@ class LLMClient:
                 except json.JSONDecodeError as exc:
                     logger.debug("JSON extraction between braces failed: %s", exc)
             raise ValueError(f"LLM returned malformed JSON: {e}\nRaw output:\n{text[:300]}")
+
+
+class LLMProviderChain:
+    """
+    Ordered list of LLM providers: the first that answers wins.
+
+    Built from the environment by build_llm_chain(): the primary provider from
+    LLM_PROVIDER / LLM_MODEL / LLM_API_KEY (Groq by default), then NVIDIA when
+    NVIDIA_API_KEY is set (model NVIDIA_MODEL, default DEFAULT_NVIDIA_MODEL).
+
+    generate_json_with_meta() returns the parsed JSON plus which provider and
+    model produced it, so callers can record provenance. Nothing is stored on
+    the chain between calls, so one chain can serve several worker threads.
+    """
+
+    def __init__(self, clients: List[LLMClient]):
+        if not clients:
+            raise ValueError("LLMProviderChain needs at least one configured provider.")
+        self.clients = clients
+
+    # Same interface as LLMClient, for callers that do not need provenance.
+    @property
+    def provider(self) -> str:
+        return self.clients[0].provider
+
+    @property
+    def model(self) -> str:
+        return self.clients[0].model
+
+    def generate_json(self, system_prompt: str, user_prompt: str, **kwargs) -> Dict[str, Any]:
+        return self.generate_json_with_meta(system_prompt, user_prompt, **kwargs)[0]
+
+    def generate_json_with_meta(self, system_prompt: str, user_prompt: str, **kwargs):
+        errors = []
+        for client in self.clients:
+            try:
+                data = client.generate_json(system_prompt=system_prompt, user_prompt=user_prompt, **kwargs)
+                meta = {"provider": client.provider, "model": client.model, "failed_providers": errors}
+                if errors:
+                    logger.warning("LLM answered by fallback provider %s/%s after: %s",
+                                   client.provider, client.model, errors)
+                return data, meta
+            except Exception as exc:
+                errors.append({"provider": client.provider, "model": client.model, "error": str(exc)[:300]})
+                logger.warning("LLM provider %s/%s failed: %s", client.provider, client.model, str(exc)[:300])
+        raise RuntimeError(f"All LLM providers failed: {errors}")
+
+
+def build_llm_chain() -> LLMProviderChain:
+    """Primary provider from the environment, then NVIDIA if NVIDIA_API_KEY is set."""
+    clients: List[LLMClient] = []
+    try:
+        clients.append(LLMClient())
+    except ValueError as exc:
+        logger.warning("Primary LLM provider not configured: %s", exc)
+    nvidia_key = os.getenv("NVIDIA_API_KEY", "")
+    if nvidia_key:
+        clients.append(LLMClient(provider="nvidia",
+                                 model=os.getenv("NVIDIA_MODEL", DEFAULT_NVIDIA_MODEL),
+                                 api_key=nvidia_key,
+                                 base_url=PROVIDER_URLS["nvidia"]))
+    return LLMProviderChain(clients)

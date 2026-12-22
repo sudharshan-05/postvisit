@@ -21,7 +21,7 @@ from src.schemas.patient_summary_schema import (
     PatientMedicationInstruction,
     PatientTestItem
 )
-from src.llm_client import LLMClient
+from src.llm_client import LLMClient, build_llm_chain
 
 logger = logging.getLogger("postvisit.agents.patient_summary")
 
@@ -62,7 +62,8 @@ class PatientSummaryAgent(BaseAgent):
     def _get_llm_client(self) -> Optional[LLMClient]:
         if self._llm_client is None:
             try:
-                self._llm_client = LLMClient()
+                # Primary provider, then NVIDIA if NVIDIA_API_KEY is set.
+                self._llm_client = build_llm_chain()
             except Exception as e:
                 logger.warning(f"PatientSummaryAgent: Could not initialize live LLMClient ({e}). Will use fallback.")
                 self._llm_client = None

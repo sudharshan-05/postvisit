@@ -24,9 +24,15 @@ if sys.stdout.encoding != 'utf-8':
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
+import os
+
 from src.medical_extractor import extract_medical_information, validate_schema
 
 
+# These cases test the quality of live LLM extraction. They call the real provider,
+# use its daily quota and fail when it is unavailable, so they run only on request:
+#   RUN_LIVE_LLM=1 python -m pytest tests/test_extraction.py
+@unittest.skipUnless(os.getenv("RUN_LIVE_LLM") == "1", "live LLM test: set RUN_LIVE_LLM=1 to run")
 class TestMedicalInformationExtraction(unittest.TestCase):
 
     # =========================================================================

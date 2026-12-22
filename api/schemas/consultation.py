@@ -3,7 +3,7 @@ PostVisit AI - Consultation Processing Request and Response Schemas
 Provides strict Pydantic response models preserving clinical evidence and source attribution.
 """
 
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 
 # Re-use existing medical items to guarantee full attribute and evidence preservation
@@ -58,6 +58,14 @@ class MedicalRecord(BaseModel):
     requires_doctor_review: bool = Field(
         default=True,
         description="Physician verification required before patient dispatch"
+    )
+    extraction_provenance: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="How this record was produced: method ('llm' or 'rule_based_fallback'), provider, model, failed providers."
+    )
+    unsupported_items: List[Dict[str, Any]] = Field(
+        default_factory=list,
+        description="Extracted items not grounded in the transcript. Sign-off is blocked until each is removed or confirmed."
     )
 
 

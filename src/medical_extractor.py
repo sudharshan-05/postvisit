@@ -25,19 +25,19 @@ if sys.stdout.encoding != 'utf-8':
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.llm_client import LLMClient
+from src.llm_client import LLMClient, LLMProviderChain, build_llm_chain
 from src.medical_schema import get_empty_schema_dict
 from src.medical_validator import sanitize_and_validate, validate_schema
 
 # Singleton LLM client instance (initialized on demand)
-_LLM_CLIENT: Optional[LLMClient] = None
+_LLM_CLIENT: Optional[LLMProviderChain] = None
 
 
-def get_llm_client() -> LLMClient:
-    """Returns the cached LLMClient instance or initializes a new one."""
+def get_llm_client() -> LLMProviderChain:
+    """Returns the cached provider chain (primary LLM, then NVIDIA fallback if configured)."""
     global _LLM_CLIENT
     if _LLM_CLIENT is None:
-        _LLM_CLIENT = LLMClient()
+        _LLM_CLIENT = build_llm_chain()
     return _LLM_CLIENT
 
 
@@ -329,24 +329,39 @@ def extract_medical_record(transcript: str) -> Dict[str, Any]:
             }
         }
 
-    client = get_llm_client()
     raw_extracted = None
+    provenance: Dict[str, Any]
 
     try:
+        client = get_llm_client()
         if len(clean_transcript) < 20000:
             user_prompt = USER_PROMPT_TEMPLATE.format(transcript=clean_transcript)
-            raw_extracted = client.generate_json(
-                system_prompt=SYSTEM_PROMPT,
-                user_prompt=user_prompt,
-                temperature=0.0
-            )
+            if hasattr(client, "generate_json_with_meta"):
+                raw_extracted, meta = client.generate_json_with_meta(
+                    system_prompt=SYSTEM_PROMPT, user_prompt=user_prompt, temperature=0.0)
+            else:
+                raw_extracted = client.generate_json(
+                    system_prompt=SYSTEM_PROMPT, user_prompt=user_prompt, temperature=0.0)
+                meta = {"provider": getattr(client, "provider", None), "model": getattr(client, "model", None),
+                        "failed_providers": []}
         else:
             raw_extracted = _extract_chunked_transcript(clean_transcript, client)
+            meta = {"provider": "chunked (per-chunk provider not tracked)", "model": None, "failed_providers": []}
+        provenance = {"method": "llm", **meta}
     except Exception as ex:
         logger.warning(f"Cloud LLM extraction unavailable ({ex}). Activating semantic clinical fallback...")
         raw_extracted = _semantic_fallback_extraction(clean_transcript)
+        provenance = {"method": "rule_based_fallback", "provider": None, "model": None,
+                      "failed_providers": [{"error": str(ex)[:500]}]}
 
     sanitized_data, validation_summary = sanitize_and_validate(raw_extracted, clean_transcript)
+    sanitized_data["extraction_provenance"] = provenance
+    if provenance["method"] != "llm":
+        # The doctor must know this record was not produced by the language model.
+        sanitized_data["requires_doctor_review"] = True
+        sanitized_data.setdefault("uncertain_items", []).insert(
+            0, "All LLM providers were unavailable: this record was produced by the rule-based "
+               "fallback and may miss or misread items. Check it against the transcript.")
     validate_schema(sanitized_data)
 
     return {
