@@ -14,7 +14,8 @@ export const summariesApi = {
     return res.data;
   },
 
-  async generate(consultationId: string, targetLanguage: string = "en", idempotencyKey?: string) {
+  /** targetLanguage omitted: the server uses the consultation's own language. */
+  async generate(consultationId: string, targetLanguage?: string, idempotencyKey?: string) {
     const res = await apiClient.post(`/api/v1/consultations/${consultationId}/summaries`, {
       target_language: targetLanguage,
       idempotency_key: idempotencyKey,

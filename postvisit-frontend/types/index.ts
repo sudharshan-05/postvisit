@@ -99,6 +99,8 @@ export interface ConsultationDetail {
   consultation_id: string;
   patient_id?: string;
   patient_name?: string;
+  /** Spoken language of the consultation: "ta" or "en". */
+  language?: string;
   patient_age?: number;
   patient_gender?: string;
   status: ConsultationStatus;

@@ -21,6 +21,7 @@ import {
   Mic,
 } from "lucide-react";
 import { AudioRecorder } from "@/components/clinical/AudioRecorder";
+import { UploadOptionsFields, useUploadOptions } from "@/components/clinical/UploadOptionsFields";
 import { toast } from "sonner";
 
 export default function DoctorDashboardPage() {
@@ -29,6 +30,7 @@ export default function DoctorDashboardPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [isRecordModalOpen, setIsRecordModalOpen] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const upload = useUploadOptions();
   const [activeUploadId, setActiveUploadId] = useState<string | null>(null);
   const [uploadProgress, setUploadProgress] = useState<WorkflowProgressResponse | null>(null);
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
@@ -109,7 +111,7 @@ export default function DoctorDashboardPage() {
     toast.info(`Uploading ${file.name} for clinical processing...`);
 
     try {
-      const res = await consultationsApi.upload(file, false);
+      const res = await consultationsApi.upload(file, false, undefined, upload.options);
       setActiveUploadId(res.consultation_id);
       toast.success(`Consultation queued! ID: ${res.consultation_id.substring(0, 8)}...`);
       refetch();
@@ -135,6 +137,7 @@ export default function DoctorDashboardPage() {
         </div>
 
         <div className="flex items-center gap-2">
+          <UploadOptionsFields {...upload} />
           <button
             onClick={() => setIsRecordModalOpen(true)}
             className="flex items-center gap-2 rounded-xl bg-[#123B35] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#1A4D45] transition"
@@ -173,6 +176,8 @@ export default function DoctorDashboardPage() {
           <div className="w-full max-w-xl">
             <AudioRecorder
               mode="consultation_encounter"
+              language={upload.language}
+              patientId={upload.patientId}
               onClose={() => setIsRecordModalOpen(false)}
               onConsultationCreated={(cid) => {
                 setIsRecordModalOpen(false);

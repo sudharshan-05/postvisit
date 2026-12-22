@@ -86,11 +86,11 @@ export function SummaryReviewComparison({
   const handleGenerateSummary = async () => {
     setIsGenerating(true);
     try {
-      await summariesApi.generate(consultationId, "en");
+      await summariesApi.generate(consultationId); // same language as the consultation
       toast.success("Patient summary generation triggered!");
       if (onStatusChange) onStatusChange();
     } catch (err: any) {
-      toast.error(err?.message || "Failed to generate summary. Verify that the encounter has completed transcription.");
+      toast.error(err?.message || "Failed to generate summary. Sign off the clinical record first (Clinical Data tab).");
     } finally {
       setIsGenerating(false);
     }

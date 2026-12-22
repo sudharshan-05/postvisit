@@ -28,6 +28,8 @@ export interface AudioRecorderProps {
   mode: "patient_question" | "doctor_note" | "consultation_encounter";
   consultationId?: string;
   patientId?: string;
+  /** Spoken language for a recorded consultation: "ta" or "en". */
+  language?: "ta" | "en";
   onTranscriptionSuccess?: (transcript: string) => void;
   onConsultationCreated?: (consultationId: string) => void;
   onClose?: () => void;
@@ -46,6 +48,7 @@ export function AudioRecorder({
   mode,
   consultationId = "default-consultation",
   patientId,
+  language = "ta",
   onTranscriptionSuccess,
   onConsultationCreated,
   onClose,
@@ -235,7 +238,7 @@ export function AudioRecorder({
         setStep("uploading");
         const ext = audioBlob.type.includes("webm") ? "webm" : audioBlob.type.includes("ogg") ? "ogg" : "wav";
         const file = new File([audioBlob], `encounter_record_${Date.now()}.${ext}`, { type: audioBlob.type });
-        const res = await consultationsApi.upload(file, false);
+        const res = await consultationsApi.upload(file, false, undefined, { language, patientId });
         setStep("complete");
         toast.success(`Consultation queued for processing! ID: ${res.consultation_id.substring(0, 8)}...`);
         if (onConsultationCreated) onConsultationCreated(res.consultation_id);

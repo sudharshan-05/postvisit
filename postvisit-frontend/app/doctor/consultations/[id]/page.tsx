@@ -37,10 +37,12 @@ import { DiarizedTranscript } from "@/components/clinical/DiarizedTranscript";
 import { MedicationCard } from "@/components/clinical/MedicationCard";
 import { AssessmentPlanCard } from "@/components/clinical/AssessmentPlanCard";
 import { SummaryReviewComparison } from "@/components/clinical/SummaryReviewComparison";
+import { RecordSignOff } from "@/components/clinical/RecordSignOff";
 import { AskAIDrawer } from "@/components/assistant/AskAIDrawer";
 import { toast } from "sonner";
 import { formatDuration } from "@/lib/utils";
 import { useAuth } from "@/lib/auth/context";
+import { LAB_REPORTS_ENABLED } from "@/lib/features";
 
 type Tab = "overview" | "transcript" | "clinical" | "summary" | "guidelines" | "lab-reports" | "audit";
 
@@ -101,7 +103,7 @@ export default function DoctorConsultationDetailPage() {
     { key: "guidelines", label: "Guidelines", icon: <Shield className="h-3.5 w-3.5" /> },
     { key: "lab-reports", label: "Lab Reports", icon: <FlaskConical className="h-3.5 w-3.5" /> },
     { key: "audit", label: "Audit", icon: <History className="h-3.5 w-3.5" /> },
-  ];
+  ].filter((t) => LAB_REPORTS_ENABLED || t.key !== "lab-reports") as { key: Tab; label: string; icon: React.ReactNode }[];
 
   const handleStatusRefresh = () => {
     refetch();
@@ -124,7 +126,7 @@ export default function DoctorConsultationDetailPage() {
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-lg font-bold text-[#172B28]">
-                {consultation?.patient_name || "Patient"}
+                {consultation?.patient_name || consultation?.patient_id || "Unassigned patient"}
               </h2>
               {consultation?.patient_id && (
                 <span className="rounded-md bg-[#E7F5F1] px-2 py-0.5 text-[11px] font-semibold text-[#123B35]">
@@ -270,7 +272,7 @@ export default function DoctorConsultationDetailPage() {
                 consultationId={id}
                 turns={consultation?.diarized_transcript}
                 rawTranscript={consultation?.transcript}
-                language="ta"
+                language={consultation?.language || "ta"}
                 isEdited={Boolean((consultation as any)?.is_transcript_edited)}
                 onTranscriptSaved={() => {
                   refetch();
@@ -282,7 +284,15 @@ export default function DoctorConsultationDetailPage() {
 
           {/* CLINICAL DATA TAB */}
           {activeTab === "clinical" && (
-            <ClinicalDataView medicalData={consultation?.medical_data} />
+            <div className="space-y-4">
+              <RecordSignOff
+                consultationId={id}
+                status={consultation?.status}
+                medicalRecord={consultation?.medical_data}
+                onSignedOff={handleStatusRefresh}
+              />
+              <ClinicalDataView medicalData={consultation?.medical_data} />
+            </div>
           )}
 
           {/* SUMMARY TAB */}
@@ -325,6 +335,13 @@ export default function DoctorConsultationDetailPage() {
 
 // =================== SUB-COMPONENTS ===================
 
+/** The extractor stores follow_up as {time, instructions}; rendering the object would crash React. */
+function followUpText(fu: any): string | undefined {
+  if (!fu) return undefined;
+  if (typeof fu === "string") return fu;
+  return [fu.time, fu.instructions].filter(Boolean).join(". ") || undefined;
+}
+
 function ClinicalDataView({ medicalData }: { medicalData?: any }) {
   if (!medicalData) {
     return (
@@ -342,7 +359,7 @@ function ClinicalDataView({ medicalData }: { medicalData?: any }) {
     { label: "Examination Findings", value: medicalData.examination_findings, type: "list" },
     { label: "Tests Recommended", value: medicalData.investigations || medicalData.tests_recommended, type: "list" },
     { label: "Doctor Recommendations", value: medicalData.doctor_recommendations || medicalData.recommendations, type: "list" },
-    { label: "Follow-up Instructions", value: medicalData.follow_up || medicalData.follow_up_instructions, type: "text" },
+    { label: "Follow-up Instructions", value: followUpText(medicalData.follow_up || medicalData.follow_up_instructions), type: "text" },
     { label: "Warnings / Red Flags", value: medicalData.warnings || medicalData.red_flags, type: "list" },
   ];
 

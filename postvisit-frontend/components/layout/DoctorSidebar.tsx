@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { LAB_REPORTS_ENABLED } from "@/lib/features";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -92,7 +93,7 @@ export function DoctorSidebar() {
         <div className={`px-3 py-1.5 text-[11px] font-semibold text-[#5F736F] uppercase tracking-wider ${collapsed ? "text-center" : ""}`}>
           {!collapsed ? "Clinical Workspace" : "•••"}
         </div>
-        {navItems.map((item) => {
+        {navItems.filter((item) => LAB_REPORTS_ENABLED || item.href !== "/doctor/lab-reports").map((item) => {
           const Icon = item.icon;
           const isActive = pathname === item.href || (item.href !== "/doctor/dashboard" && pathname?.startsWith(item.href));
           return (

@@ -22,11 +22,36 @@ export interface WorkflowProgressResponse {
   is_completed: boolean;
 }
 
+export type ConsultationLanguage = "ta" | "en";
+
+export interface UploadOptions {
+  /** Spoken language: "ta" (Tamil, IndicConformer) or "en" (English, Whisper). */
+  language?: ConsultationLanguage;
+  /** Patient the consultation belongs to; only this patient sees it in the portal. */
+  patientId?: string;
+}
+
+/** A medication the server could not ground in the transcript. Blocks sign-off until resolved. */
+export interface UnsupportedItem {
+  id: string;
+  medication_index: number;
+  medication_name: string | null;
+  check: "evidence" | "name" | "strength";
+  reason: string;
+}
+
 export const consultationsApi = {
-  async upload(file: File | Blob, sync: boolean = false, filenameOverride?: string): Promise<UploadConsultationResponse> {
+  async upload(
+    file: File | Blob,
+    sync: boolean = false,
+    filenameOverride?: string,
+    options: UploadOptions = {}
+  ): Promise<UploadConsultationResponse> {
     const formData = new FormData();
     const finalName = filenameOverride || (file instanceof File ? file.name : "encounter_audio.wav");
     formData.append("file", file, finalName);
+    formData.append("language", options.language || "ta");
+    if (options.patientId?.trim()) formData.append("patient_id", options.patientId.trim());
 
     const res = await apiClient.post<UploadConsultationResponse>(
       `/api/v1/consultations/process?sync=${sync}`,
@@ -82,8 +107,10 @@ export const consultationsApi = {
     return {
       id: cid,
       consultation_id: cid,
-      patient_id: patientObj.patient_id || raw.patient_id || "PT-89241",
-      patient_name: patientObj.name || raw.patient_name || "Ananya Patel",
+      // Never invent a patient: an unassigned consultation must look unassigned.
+      patient_id: raw.patient_id || patientObj.patient_id || "",
+      patient_name: patientObj.name || raw.patient_name || undefined,
+      language: raw.language || raw.input?.language,
       patient_age: patientObj.age || raw.patient_age,
       patient_gender: patientObj.gender || raw.patient_gender,
       status: raw.status || "processing",
@@ -129,10 +156,11 @@ export const consultationsApi = {
   async review(
     consultationId: string,
     payload: {
-      doctor_name: string;
+      doctor_name?: string; // ignored by the server: the signer comes from the login token
       decision: "approved" | "rejected" | "amended";
       notes?: string;
       corrected_medical_record?: any;
+      confirmed_unsupported_item_ids?: string[];
     }
   ) {
     const res = await apiClient.post(`/api/v1/consultations/${consultationId}/review`, payload);
