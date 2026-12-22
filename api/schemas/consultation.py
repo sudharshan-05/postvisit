@@ -138,6 +138,7 @@ class HealthResponse(BaseModel):
     status: str = Field(default="ok", description="Service health state")
     service: str = Field(default="PostVisit AI API", description="Service identifier")
     version: str = Field(default="1.0.0", description="API semver")
+    storage: Optional[str] = Field(default=None, description="Storage mode found at startup: supabase, in_memory or unreachable")
 
 
 class RootResponse(BaseModel):

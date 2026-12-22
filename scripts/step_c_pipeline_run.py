@@ -37,6 +37,7 @@ if IN_MEMORY:
     # repositories use their in-memory fallback. ASR and LLM stay real.
     os.environ["SUPABASE_URL"] = ""
     os.environ["SUPABASE_SERVICE_ROLE_KEY"] = ""
+    os.environ["ALLOW_IN_MEMORY_STORAGE"] = "1"  # deliberate: measurement run, no database
 
 from fastapi.testclient import TestClient  # noqa: E402
 

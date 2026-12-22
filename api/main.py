@@ -53,6 +53,9 @@ async def lifespan(app: FastAPI):
     logger.info(f"Allowed Media: {', '.join(sorted(settings.ALLOWED_EXTENSIONS))}")
     logger.info("=" * 60)
 
+    from api.storage_check import enforce_storage_policy
+    app.state.storage = enforce_storage_policy()  # refuses to start in production if storage is unsafe
+
     from src.workflow.worker import get_background_worker
     worker = get_background_worker()
     worker.startup()
@@ -96,10 +99,12 @@ app.add_middleware(
     description="Rapid health check endpoint. Does NOT load ML models or trigger the AI pipeline."
 )
 async def health_check():
+    storage = getattr(app.state, "storage", None) or {}
     return HealthResponse(
-        status="ok",
+        status="ok" if storage.get("ok", True) else "degraded",
         service="PostVisit AI API",
-        version=settings.VERSION
+        version=settings.VERSION,
+        storage=storage.get("mode")
     )
 
 

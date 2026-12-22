@@ -90,9 +90,10 @@ class ConsultationRepository:
             db_err = str(ex)
 
         try:
-            # Test storage bucket access
-            self.ensure_storage_bucket()
-            storage_ok = True
+            # Test storage bucket access (ensure_storage_bucket returns False on failure)
+            storage_ok = bool(self.ensure_storage_bucket())
+            if not storage_ok:
+                storage_err = f"Storage bucket '{self.bucket_name}' could not be listed or created."
         except Exception as ex:
             storage_err = str(ex)
 
