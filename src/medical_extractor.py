@@ -28,7 +28,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 from src.llm_client import LLMClient, LLMProviderChain, build_llm_chain
 from src.medical_schema import get_empty_schema_dict
 from src.medical_validator import sanitize_and_validate, validate_schema
-from src.guardrails.grounding_guardrail import check_medications
+from src.guardrails.dose_coverage import find_unnamed_doses, medication_flags
 
 # Singleton LLM client instance (initialized on demand)
 _LLM_CLIENT: Optional[LLMProviderChain] = None
@@ -45,11 +45,13 @@ def get_llm_client() -> LLMProviderChain:
 SYSTEM_PROMPT = """You are an expert clinical information extraction engine for doctor-patient consultation dialogues.
 Extract medical information strictly grounded in the transcript.
 
-### 1. AUTHORITATIVE SPEAKER ROLES
-- The speaker labels in the transcript are authoritative. Always trust them.
-- "Doctor" statements are the ONLY source for active prescriptions, medication changes, dosage, frequency, timing, duration, tests ordered, clinical advice, follow-up, and warnings.
-- "Patient" statements provide symptoms, complaints, medical history, past medications, and questions.
-- A medication mentioned by the Patient is NOT an active prescription unless the Doctor explicitly prescribes, continues, or confirms it.
+### 1. SPEAKER ROLES
+- The transcript comes from automatic speech recognition and automatic speaker separation. The "Doctor"/"Patient" labels are often wrong, and one labelled turn can hold sentences from both people.
+- Decide who said each sentence from what it says: prescribing, dosing, ordering tests, advice, warnings and follow-up are the doctor's; questions, short acknowledgements ("okay", "got it", "சரி", "சரிங்க", "புரியுது"), complaints and history are the patient's.
+- A sentence can start with one person's acknowledgement and go on with the other's words ("Okay doctor. Check your sugar every week."): split it, and treat the instruction as the doctor's.
+- The doctor's statements (judged this way) are the ONLY source for active prescriptions, medication changes, dosage, frequency, timing, duration, tests ordered, clinical advice, follow-up, and warnings.
+- The patient's statements provide symptoms, complaints, medical history, past medications, and questions.
+- A medication mentioned by the patient is NOT an active prescription unless the doctor explicitly prescribes, continues, or confirms it.
 - If the patient asks about continuing an old medication (e.g. Metformin 500 mg) and the doctor says NOT to continue it:
   * Do NOT put that medication into "medications".
   * Add the discontinuation instruction to "instructions" (e.g. "Do not continue Metformin for now").
@@ -59,6 +61,7 @@ Extract medical information strictly grounded in the transcript.
 - When a doctor prescribes a medication and provides its schedule, timing (e.g. empty stomach, before breakfast, after food, after lunch), or duration across multiple sentences or turns, COMBINE ALL properties into the ONE corresponding medication object.
 - Never leave medication-specific timings (e.g. "after lunch", "before breakfast", "after food") separated as generic instructions. Attach them to their respective medication's "timing" field.
 - If multiple medications are prescribed (e.g. 3-5 medicines), create a distinct object for each medication. Never merge different medications or transfer properties between them.
+- A duration, timing or frequency said in a sentence of its own ("Continue that for two weeks", "அதை இரண்டு வாரம் எடுத்துக்கோங்க") belongs ONLY to the medication named just before it. Never copy it to any other medication. If it is unclear which medication it belongs to, set it to null and say so in "uncertain_items".
 
 ### 3. NORMALIZATION OF NUMBERS, UNITS, AND DRUG NAMES
 - Normalize spoken/phonetic numbers and units into standard digits and units:
@@ -78,6 +81,11 @@ Extract medical information strictly grounded in the transcript.
 - Preserve ANY new, uncommon, brand, or synthetic medicine name (e.g., "Empagliflozin", "Semaglutide", "NewDrug-X", "Medicine-A", "TestMedicine"). Do NOT invent or alter unknown medicine names.
 - If a medication is referred to generically (e.g. "இந்த மாத்திரை", "this tablet", "that medicine", "மருந்து"), set "name" to null and note in "uncertain_items".
 
+### 3b. MISHEARD WORDS
+- Speech recognition mishears words. Medicine names: never guess or correct a name beyond the normalizations above. Write it as heard; safety checks compare it with a medicine list and ask the doctor.
+- If the doctor gives a dose or schedule but no recognisable medicine name (e.g. "and the, uh, one for sleep, 10 mg at bedtime"), still add the medication with "name": null, the heard words in "source_text", and an "uncertain_items" entry. Never drop a prescribed dose because its name is unclear.
+- Advice, tests and follow-up: if a phrase is garbled but its meaning is clear from the conversation (e.g. "drink less tee and copy" in diet advice means "Drink less tea and coffee"; a test named clearly earlier in the visit but garbled later), write the clear meaning and add an "uncertain_items" entry quoting the words as heard. If the meaning is not clear, keep the words as heard and add them to "uncertain_items".
+
 ### 4. LANGUAGE-INDEPENDENT SCHEDULE & TIMING
 - Standardize frequency and specific schedule:
   * "morning and night" / "காலை மற்றும் இரவு" / "மார்னிங் அண்ட் நைட்" -> frequency: "twice daily", specific_schedule: ["morning", "night"]
@@ -88,8 +96,10 @@ Extract medical information strictly grounded in the transcript.
 - Standardize timing:
   * "after food" / "சாப்பிட்ட பிறகு" / "ஆஃப்டர் ஃபுட்" -> timing: "after food"
   * "empty stomach" / "வெறும் வயிற்றில்" / "எம்டிி ஸ்டோமக்" -> timing: "empty stomach"
-  * "before breakfast" / "பிரேக்ஃபாஸ்ட்ு முன்னாடி" -> timing: "before breakfast"
-  * "after lunch" / "லன்ச்சுக்கு பிறகு" -> timing: "after lunch"
+  * "before breakfast" / "பிரேக்ஃபாஸ்ட்ு முன்னாடி" / "காலை உணவுக்கு முன்" / "காலை சாப்பாட்டுக்கு முன்னாடி" -> timing: "before breakfast"
+  * "after lunch" / "லன்ச்சுக்கு பிறகு" / "மதிய உணவுக்குப் பிறகு" -> timing: "after lunch"
+  * "after dinner" / "டின்னருக்கு பிறகு" / "இரவு உணவுக்குப் பிறகு" / "இரவு சாப்பிட்ட பிறகு" -> timing: "after dinner"
+- Keep the meal that was named (breakfast, lunch, dinner). Use "after food" / "before food" only when no meal is named.
 
 ### 5. SOURCE EVIDENCE
 - For every active medication:
@@ -101,7 +111,7 @@ Extract medical information strictly grounded in the transcript.
 ### 6. WARNINGS, SYMPTOMS, AND INSTRUCTIONS
 - "warnings": Safety caps, limits, or danger signs (e.g. "Do not take more than 3 tablets a day", "seek emergency care if chest pain").
 - "symptoms_mentioned": Symptoms stated by the patient (e.g. "Fever", "Body pain", "Headache", "Stomach pain", "Acidity", "Nausea").
-- "instructions": General non-medication lifestyle/dietary advice (e.g. "Drink plenty of water", "Take proper rest", "Do not continue Metformin for now").
+- "instructions": General non-medication lifestyle/dietary advice (e.g. "Drink plenty of water", "Take proper rest", "Do not continue Metformin for now"), and home monitoring the doctor asks for (e.g. "Check your sugar at home every morning").
 - "follow_up": {"time": "1 week", "instructions": ...}
 - "requires_doctor_review": true
 
@@ -148,6 +158,7 @@ Extract structured medical entities into this EXACT JSON schema:
   "uncertain_items": [],
   "requires_doctor_review": true
 }}
+"instructions", "warnings", "symptoms_mentioned" and "uncertain_items" are lists of plain-text strings, never objects.
 """
 
 
@@ -386,9 +397,16 @@ def extract_medical_record(transcript: str) -> Dict[str, Any]:
 
     sanitized_data, validation_summary = sanitize_and_validate(raw_extracted, clean_transcript)
     sanitized_data["extraction_provenance"] = provenance
+    # A dose said with a schedule but no extracted medicine before it is kept,
+    # unnamed, for the doctor (src/guardrails/dose_coverage.py).
+    meds = sanitized_data.setdefault("medications", [])
+    for added in find_unnamed_doses(meds, clean_transcript):
+        meds.append(added)
+        sanitized_data.setdefault("uncertain_items", []).append(
+            f"A dose was said with no recognisable medicine name (\"{added['source_text']}\"). "
+            "It was added without a name: type the medicine's name, or remove it.")
     # Medications not grounded in the transcript block sign-off until resolved.
-    sanitized_data["unsupported_items"] = check_medications(sanitized_data.get("medications") or [],
-                                                            clean_transcript)
+    sanitized_data["unsupported_items"] = medication_flags(meds, clean_transcript)
     if sanitized_data["unsupported_items"]:
         sanitized_data["requires_doctor_review"] = True
 

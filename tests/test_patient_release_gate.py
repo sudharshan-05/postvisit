@@ -55,3 +55,16 @@ def test_chat_names_the_reviewing_doctor_and_reads_follow_up():
     reply = _chat(pid, "Summarise my last visit")
     assert "Ramanathan" not in reply and "Dr. Kavitha" in reply
     assert "1 week" in reply and "{" not in reply
+
+
+def test_a_record_with_an_unnamed_medicine_does_not_break_patient_pages():
+    # Sign-off now refuses a medicine without a name; an older record may still hold one.
+    pid = "PT-GATE-" + uuid.uuid4().hex[:6]
+    _consultation(pid, [{"name": None, "strength": "500 mg"}, {"name": "Metformin", "strength": "500 mg"}],
+                  signed_off=True)
+    for path in ("/api/v1/patient/last-visit", "/api/v1/patient/visits/last", "/api/v1/patient/medications",
+                 "/api/v1/patient/overview", "/api/v1/patient/recovery-plan"):
+        r = _get(path, pid)
+        assert r.status_code == 200, (path, r.status_code, r.text[:300])
+    names = [m["medicine_name"] for m in _get("/api/v1/patient/medications", pid).json()["medications"]]
+    assert "Metformin" in names and any("ask your doctor" in n for n in names)

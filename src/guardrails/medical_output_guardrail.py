@@ -98,12 +98,12 @@ class MedicalOutputGuardrail:
         # them; without this the doctor never sees the grounding flags or the
         # warning that the rule-based fallback wrote the record. Flags are
         # recomputed because step 3 may have removed medications.
-        from src.guardrails.grounding_guardrail import check_medications
+        from src.guardrails.dose_coverage import medication_flags
         if isinstance(raw_output, dict):
             for field in ("extraction_provenance", "doctor_confirmed_items"):
                 if raw_output.get(field) is not None:
                     sanitized_data[field] = raw_output[field]
-        sanitized_data["unsupported_items"] = check_medications(
+        sanitized_data["unsupported_items"] = medication_flags(
             sanitized_data.get("medications") or [], transcript_text or "")
         if sanitized_data["unsupported_items"]:
             sanitized_data["requires_doctor_review"] = True

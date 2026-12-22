@@ -187,6 +187,43 @@ def test_doctor_types_the_correct_name_for_a_misheard_word():
     assert [(c["id"], c["confirmed_by"]) for c in saved["doctor_confirmed_items"]] == [("amlodipine:name", "Dr. Gate")]
 
 
+def test_phonetic_fallback_catches_a_changed_ending():
+    # Whisper wrote "paracetamon"; the consonant key gives nothing, the weighted
+    # phonetic distance gives one clear answer.
+    flags = check_medications([{"name": "paracetamon", "strength": "650 mg",
+                                "source_text": "take paracetamon 650 mg only when you have fever"}],
+                              "take paracetamon 650 mg only when you have fever")
+    assert [(f["check"], f["suggestions"]) for f in flags] == [("spelling", ["Paracetamol"])]
+
+
+def test_no_suggestion_when_two_medicines_sound_equally_close():
+    # "Ambertai pin" (amlodipine heard in Tamil) is as close to Ampicillin as to
+    # Amlodipine; offering either would invite a sound-alike mix-up. The doctor types it.
+    from src.guardrails.drug_lexicon import suggest
+    assert suggest("Ambertai") == [] and suggest("Ambertai pin") == []
+
+
+def test_a_dose_without_a_medicine_name_blocks_signoff():
+    sentence = "I am going to open 500 mg every morning before breakfast"
+    unnamed = {"name": None, "strength": "500 mg", "source_text": sentence}
+    flags = check_medications([unnamed], sentence)
+    assert [(f["id"], f["check"], f["suggestions"]) for f in flags] == [("unnamed-1:spelling", "spelling", [])]
+
+    cid = _seed([unnamed], sentence)
+    r = client.post(f"/api/v1/consultations/{cid}/review", headers=DOCTOR, json={"decision": "approved"})
+    assert r.status_code == 409
+    # It cannot be confirmed without a name: the patient would get an unnamed medicine.
+    r = client.post(f"/api/v1/consultations/{cid}/review", headers=DOCTOR,
+                    json={"decision": "approved", "confirmed_unsupported_item_ids": ["unnamed-1:spelling"]})
+    assert r.status_code == 409
+    record = get_consultation_repository().get_by_id(cid)["medical_record"]
+    named = {**record, "medications": [{**unnamed, "name": "Amlodipine"}]}
+    r = client.post(f"/api/v1/consultations/{cid}/review", headers=DOCTOR,
+                    json={"decision": "amended", "corrected_medical_record": named,
+                          "confirmed_unsupported_item_ids": ["amlodipine:name"]})
+    assert r.status_code == 200, r.text
+
+
 def test_unknown_name_blocks_without_a_guess():
     # No clear sound-alike: no suggestion, but sign-off still needs the doctor.
     for name in ("Amoxi", "Paracet", "Xyzolin"):

@@ -105,7 +105,18 @@ def main():
     ap.add_argument("--timeout", type=int, default=1800)
     ap.add_argument("--in-memory", action="store_true",
                     help="Do not use Supabase; keep records in the in-process repositories")
+    ap.add_argument("--doctor-rename", action="append", default=[], metavar="HEARD=NAME",
+                    help="At sign-off, type NAME for a flagged medicine heard as HEARD (as the doctor does "
+                         "in the panel's name box); HEARD is the name, or 'unnamed-N' for a dose with no name")
+    ap.add_argument("--out-dir", default=str(ROOT / "reports" / "step_c"),
+                    help="Where the report goes (reports/private for the owner's own recordings)")
     args = ap.parse_args()
+    renames = {}
+    for item in args.doctor_rename:
+        heard, _, name = item.partition("=")
+        if not heard.strip() or not name.strip():
+            sys.exit(f"--doctor-rename needs HEARD=NAME, got {item!r}")
+        renames[re.sub(r"[^a-z0-9]+", "-", heard.lower()).strip("-")] = name.strip()
 
     audio = Path(args.audio)
     if not os.getenv("SUPABASE_JWT_SECRET"):
@@ -152,7 +163,7 @@ def main():
         cid = body.get("consultation_id") if isinstance(body, dict) else None
         report["consultation_id"] = cid
         if not cid:
-            return finish(report, run, t_start, args.label)
+            return finish(report, run, t_start, args.label, args.out_dir)
 
         # --- 2. Wait for the worker ---
         # The worker logs an unhandled exception but never marks the consultation
@@ -190,19 +201,31 @@ def main():
         if status != "pending_doctor_review":
             run.failures.append({"stage": "worker", "status": status,
                                  "body": "workflow did not reach pending_doctor_review"})
-            return finish(report, run, t_start, args.label)
+            return finish(report, run, t_start, args.label, args.out_dir)
 
         # --- 3. Doctor sign-off ---
         # Does what a doctor does in the sign-off panel (RecordSignOff.tsx): for a
-        # misheard name, pick the suggested medicine; confirm every other flag.
+        # misheard name, type the name given with --doctor-rename, or else pick the
+        # suggested medicine; confirm every other flag.
         # Automated here for the test run; every decision is written to the report.
         record = (report["stages"]["worker"].get("medical_record") or {})
         record = dict(record) if isinstance(record, dict) else {}
         meds = [dict(m) for m in record.get("medications") or []]
-        confirmed, decisions = [], []
+        confirmed, decisions, drop = [], [], set()
         for f in record.get("unsupported_items") or []:
             idx = f.get("medication_index")
-            if f.get("check") == "spelling" and f.get("suggestions") and idx is not None and idx < len(meds):
+            typed = renames.get(f["id"].split(":")[0]) if f.get("check") == "spelling" else None
+            if (f.get("check") == "spelling" and not f.get("medication_name") and not typed
+                    and idx is not None and idx < len(meds)):
+                # A dose with no name cannot be confirmed; with no name to type, the doctor removes it.
+                decisions.append({"flag": f["id"], "action": "removed (no name given)",
+                                  "was": meds[idx].get("source_text")})
+                drop.add(idx)
+            elif typed and idx is not None and idx < len(meds):
+                decisions.append({"flag": f["id"], "action": f"typed name {typed}", "was": meds[idx].get("name")})
+                meds[idx]["name"] = typed
+                confirmed.append(re.sub(r"[^a-z0-9]+", "-", typed.lower()).strip("-") + ":name")
+            elif f.get("check") == "spelling" and f.get("suggestions") and idx is not None and idx < len(meds):
                 new = f["suggestions"][0]
                 decisions.append({"flag": f["id"], "action": f"use suggestion {new}", "was": meds[idx].get("name")})
                 meds[idx]["name"] = new
@@ -210,7 +233,7 @@ def main():
             else:
                 decisions.append({"flag": f["id"], "action": "confirmed as correct"})
                 confirmed.append(f["id"])
-        record["medications"] = meds
+        record["medications"] = [m for i, m in enumerate(meds) if i not in drop]
         sc, body, dt = run.call("doctor_signoff", "POST", f"/api/v1/consultations/{cid}/review", headers=H_DR,
                                 expect=(200, 409),
                                 json={"decision": "amended" if decisions else "approved",
@@ -258,16 +281,16 @@ def main():
                                       "language": args.language})
         report["stages"]["patient_chat"] = {"http_status": sc, "seconds": dt, "response": body}
 
-        return finish(report, run, t_start, args.label)
+        return finish(report, run, t_start, args.label, args.out_dir)
 
 
-def finish(report, run, t_start, label):
+def finish(report, run, t_start, label, out_dir=None):
     report["end_to_end_seconds"] = round(time.perf_counter() - t_start, 2)
     report["finished_at"] = now()
     report["http_calls"] = run.calls
     report["failures"] = run.failures
     report["result"] = "PASS" if not run.failures else "FAIL"
-    out = ROOT / "reports" / "step_c" / f"{label}.json"
+    out = Path(out_dir or ROOT / "reports" / "step_c") / f"{label}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
     sys.stdout.reconfigure(encoding="utf-8")

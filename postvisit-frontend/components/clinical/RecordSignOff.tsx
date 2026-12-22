@@ -40,6 +40,7 @@ const CHECK_LABEL: Record<UnsupportedItem["check"], string> = {
   name: "Drug name not heard in the transcript",
   strength: "Strength not heard in the transcript",
   spelling: "Not a known medicine name",
+  duration: "Duration may belong to another medicine",
 };
 
 const MAX_NAME_LENGTH = 80;
@@ -342,14 +343,16 @@ export function RecordSignOff({ consultationId, status, medicalRecord, onSignedO
                           </button>
                         ))}
                         {nameEditor(i, f.suggestions?.length ? "or type the name" : "Type the correct name")}
-                        <label className="flex items-center gap-1">
-                          <input
-                            type="checkbox"
-                            checked={confirmed.has(localKey(i, f.check))}
-                            onChange={() => toggleConfirmed(i, f.check)}
-                          />
-                          Keep “{med.name}” as heard
-                        </label>
+                        {med.name && (
+                          <label className="flex items-center gap-1">
+                            <input
+                              type="checkbox"
+                              checked={confirmed.has(localKey(i, f.check))}
+                              onChange={() => toggleConfirmed(i, f.check)}
+                            />
+                            Keep “{med.name}” as heard
+                          </label>
+                        )}
                       </div>
                     </div>
                   ) : (

@@ -48,7 +48,7 @@ from api.schemas.workflow import (
 )
 from src.medical_schema import MedicationItem, TestItem, FollowUpItem
 from src.tools.clinical_tools import SaveDoctorReviewTool
-from src.guardrails.grounding_guardrail import check_medications
+from src.guardrails.dose_coverage import medication_flags
 
 
 class UnresolvedSafetyFlags(ValueError):
@@ -441,9 +441,12 @@ class ConsultationService:
         final_record = dict(corrected_medical_record or stored.get("medical_record") or {})
         transcript_text = " ".join(str(t.get("text", "")) for t in (stored.get("transcript") or [])
                                    if isinstance(t, dict))
-        flags = check_medications(final_record.get("medications") or [], transcript_text)
+        flags = medication_flags(final_record.get("medications") or [], transcript_text)
         confirmed = set(confirmed_unsupported_item_ids or [])
-        unresolved = [f for f in flags if f["id"] not in confirmed]
+        # A medicine with no name cannot be confirmed: the patient would get an
+        # unnamed medicine. The doctor types the name or removes it.
+        unresolved = [f for f in flags
+                      if f["id"] not in confirmed or (f["check"] == "spelling" and not f.get("medication_name"))]
         if unresolved:
             raise UnresolvedSafetyFlags(unresolved)
         final_record["unsupported_items"] = flags

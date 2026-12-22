@@ -89,6 +89,9 @@ GENERAL_CLINICAL_DISCLAIMER = (
 )
 
 
+# Sign-off refuses a medicine without a name; this only guards older records.
+UNNAMED_MEDICINE = "Medicine name not recorded - ask your doctor"
+
 class PatientService:
     """
     Patient-facing service orchestrating health records, doctor-approved summaries,
@@ -219,7 +222,7 @@ class PatientService:
                 if isinstance(m, dict):
                     medication_instructions.append(
                         PatientMedicationDetail(
-                            medicine_name=m.get("medicine_name") or m.get("name", "Prescribed Medication"),
+                            medicine_name=m.get("medicine_name") or m.get("name") or UNNAMED_MEDICINE,
                             strength=m.get("strength"),
                             dose=m.get("dose") or m.get("dosage"),
                             # Missing fields stay empty: a default such as
@@ -481,7 +484,7 @@ class PatientService:
             if isinstance(m, dict):
                 med_list.append(
                     PatientMedicationDetail(
-                        medicine_name=m.get("medicine_name") or m.get("name", "Medication"),
+                        medicine_name=m.get("medicine_name") or m.get("name") or UNNAMED_MEDICINE,
                         strength=m.get("strength"),
                         dose=m.get("dose") or m.get("dosage"),
                         route=m.get("route", "Oral"),
@@ -686,7 +689,7 @@ class PatientService:
         # 1. Medications
         for idx, med in enumerate(med_rec.get("medications", [])):
             if isinstance(med, dict):
-                m_name = med.get("medicine_name") or med.get("name", "Prescribed Medicine")
+                m_name = med.get("medicine_name") or med.get("name") or UNNAMED_MEDICINE
                 key = f"med_{idx}_{m_name.lower().replace(' ', '_')}"
                 tr = tracked_map.get(key, {})
                 timing_str = f" ({med.get('timing') or 'as directed'})" if med.get("timing") else ""
@@ -891,7 +894,7 @@ class PatientService:
             if isinstance(m, dict):
                 med_list.append(
                     PatientMedicationDetail(
-                        medicine_name=m.get("medicine_name") or m.get("name", "Prescribed Medication"),
+                        medicine_name=m.get("medicine_name") or m.get("name") or UNNAMED_MEDICINE,
                         strength=m.get("strength"),
                         dose=m.get("dose") or m.get("dosage"),
                         # Missing fields stay empty (no invented "Daily",
@@ -1288,7 +1291,7 @@ class PatientService:
                 med_lines = []
                 for m in meds:
                     if isinstance(m, dict):
-                        m_name = m.get("medication_name") or m.get("medicine_name") or m.get("medication") or m.get("name", "Medicine")
+                        m_name = m.get("medication_name") or m.get("medicine_name") or m.get("medication") or m.get("name") or UNNAMED_MEDICINE
                         m_timing = m.get("timing") or m.get("food_timing") or m.get("instructions")
                         m_freq = m.get("frequency")
                         m_dose = m.get("strength") or m.get("dose") or m.get("dosage")

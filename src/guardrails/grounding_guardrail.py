@@ -11,6 +11,7 @@ A medication is flagged when any of these fails:
 4. spelling   - the name is on the medicine list (src/guardrails/drug_lexicon.py).
                 Otherwise it is flagged, with "suggestions" when it clearly sounds
                 like a listed medicine ("KeteriZen", "Keterize" -> Cetirizine).
+                A medication with no name at all is flagged here too.
 
 Tamil-script speech is transliterated to Latin and both sides are reduced to a
 consonant skeleton (paracetamol and பேராசிட்டமால் both give "prstml"), so English
@@ -216,7 +217,12 @@ def check_medications(medications: List[Dict[str, Any]], transcript: str) -> Lis
                           "check": check, "reason": reason, **extra})
 
         suggestions = suggest(name) if name else None
-        if suggestions:
+        if not name:
+            # A dose with no name heard ("I am going to open 500 mg every morning"):
+            # kept so it is not lost, but it cannot reach the patient unnamed by accident.
+            flag("spelling", "No medicine name was heard for this dose. Type the medicine's name, or remove it; "
+                             "it cannot be signed off without a name.", suggestions=[])
+        elif suggestions:
             flag("spelling", f"'{name}' is not a known medicine name. Did you mean {' or '.join(suggestions)}? "
                              "Speech recognition may have misheard it.", suggestions=suggestions)
         elif suggestions == []:

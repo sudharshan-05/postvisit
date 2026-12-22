@@ -176,9 +176,9 @@ def normalize_timing_str(timing: Optional[str]) -> Optional[str]:
         return "empty stomach"
     if re.search(r"before\s*breakfast|பிரேக்ஃபாஸ்ட்.*முன்|பிரேக்ஃபாஸ்ட்.*முன்னாடி|காலை.*முன்", t_low):
         return "before breakfast"
-    if re.search(r"after\s*lunch|லன்ச்.*பின்|லன்ச்.*பிறகு|லன்ச்சுக்கு", t_low):
+    if re.search(r"after\s*lunch|லன்ச்.*பின்|லன்ச்.*பிறகு|லன்ச்சுக்கு|மதிய.*(உணவு|சாப்பா|சாப்பிட்ட).*(பிறகு|பின்|அப்புறம்)", t_low):
         return "after lunch"
-    if re.search(r"after\s*dinner|டின்னர்.*பின்|டின்னர்.*பிறகு|இரவு.*சாப்பிட்ட\s*பிறகு", t_low):
+    if re.search(r"after\s*dinner|டின்னர்.*பின்|டின்னர்.*பிறகு|டின்னருக்கு|இரவு.*(உணவு|சாப்பா|சாப்பிட்ட).*(பிறகு|பின்|அப்புறம்)", t_low):
         return "after dinner"
     if re.search(r"after\s*food|சாப்பிட்ட\s*பிறகு|உணவுக்குப்\s*பிறகு|ஆஃப்டர்\s*ஃபுட்|சாப்பாட்டுக்கு\s*பின்", t_low):
         return "after food"
@@ -189,6 +189,28 @@ def normalize_timing_str(timing: Optional[str]) -> Optional[str]:
     return timing
 
 
+def _as_text(item: Any) -> str:
+    """
+    One plain-text line from a list item the LLM may have returned as an object
+    or a list (the NVIDIA fallback model returned uncertain_items as
+    {"field": ..., "issue": ...}; the strict schema then failed the whole record).
+    """
+    if isinstance(item, dict):
+        parts = [f"{v}" if k in ("text", "note", "item", "issue", "reason", "description") else f"{k}: {v}"
+                 for k, v in item.items() if v not in (None, "", [], {})]
+        return "; ".join(str(p) for p in parts).strip()
+    if isinstance(item, (list, tuple)):
+        return "; ".join(_as_text(x) for x in item if x not in (None, "")).strip()
+    return str(item).strip()
+
+
+def _text_list(value: Any) -> List[str]:
+    if value is None:
+        return []
+    items = value if isinstance(value, list) else [value]
+    return [t for t in (_as_text(x) for x in items if x not in (None, "")) if t]
+
+
 def sanitize_and_validate(raw_data: Dict[str, Any], transcript: str = "") -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """
     Sanitizes raw LLM output against clinical safety guidelines, corrects
@@ -197,14 +219,14 @@ def sanitize_and_validate(raw_data: Dict[str, Any], transcript: str = "") -> Tup
     enforces authoritative speaker attribution.
     """
     errors: List[str] = []
-    uncertain_items: List[str] = list(raw_data.get("uncertain_items", []))
+    uncertain_items: List[str] = _text_list(raw_data.get("uncertain_items"))
     requires_doctor_review: bool = True  # Always true for patient safety
 
     # 1. Extract raw lists
     raw_meds = raw_data.get("medications", [])
-    raw_instructions = [str(x).strip() for x in raw_data.get("instructions", []) if x]
-    raw_warnings = [str(x).strip() for x in raw_data.get("warnings", []) if x]
-    raw_symptoms = [str(x).strip() for x in raw_data.get("symptoms_mentioned", []) if x]
+    raw_instructions = _text_list(raw_data.get("instructions"))
+    raw_warnings = _text_list(raw_data.get("warnings"))
+    raw_symptoms = _text_list(raw_data.get("symptoms_mentioned"))
     raw_follow_up = raw_data.get("follow_up", {})
 
     sanitized_meds: List[Dict[str, Any]] = []

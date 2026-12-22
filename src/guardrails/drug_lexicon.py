@@ -18,6 +18,15 @@ complete, so a name that is not on it blocks sign-off until the doctor confirms
 or corrects it: a real medicine missing from the list costs one click, a
 misheard name ("Keterize") reaching the patient costs far more. Suggestions are
 offered only when one medicine clearly sounds closest.
+
+Two sound measures are used. The first compares consonant keys and catches most
+misspellings ("KeteriZen"). When it finds nothing, a feature-weighted phonetic
+distance in the spirit of ALINE (Kondrak and Dorr, "Automatic identification of
+confusable drug names", Artificial Intelligence in Medicine 2006; the method
+behind the FDA's name-confusion tool) is tried: similar sounds (l/r, t/d, p/b,
+k/g, m/n) and vowels cost little, other changes cost a full step. It catches
+endings the key misses ("paracetamon" -> Paracetamol), and is used only with a
+high score and a clear lead, so sound-alike pairs are never offered side by side.
 """
 
 import re
@@ -101,6 +110,11 @@ WEAK_THRESHOLD = 0.85
 WEAK_MIN_SPELLING = 0.6
 WEAK_MIN_LEAD = 0.1
 MIN_NAME_LENGTH = 5          # shorter words are too ambiguous to suggest for
+# Weighted phonetic fallback: on 30 typical misspellings it adds "paracetamon"
+# with no wrong suggestion; "Ambertai pin" (amlodipine heard in Tamil) scores
+# 0.60 against Amlodipine and 0.59 against Ampicillin, so it gets none.
+PHONETIC_THRESHOLD = 0.8
+PHONETIC_MIN_LEAD = 0.08
 
 
 def normalize_name(name: str) -> str:
@@ -144,6 +158,67 @@ def sound_similarity(a: str, b: str) -> float:
     return max(SequenceMatcher(None, _sound_key(a, x), _sound_key(b, y)).ratio() for x in "ks" for y in "ks")
 
 
+_VOWELS = set("aeiou")
+_SOUND_CLASS = {ch: cls for cls, letters in {"lab": "pb", "cor": "td", "vel": "kg", "liq": "lr", "nas": "mn",
+                                              "sib": "sjz", "fri": "fv"}.items() for ch in letters}
+_NEAR_CLASSES = {frozenset(("lab", "fri")), frozenset(("cor", "sib"))}
+
+
+def _phones(word: str) -> str:
+    """Rough phone string of a Latin-script name: one letter per sound."""
+    w = re.sub(r"[^a-z]", "", (word or "").lower())
+    w = re.sub(r"c(?=[eiy])", "s", w)
+    for a, b in (("ph", "f"), ("th", "t"), ("sh", "s"), ("ch", "s"), ("ck", "k"), ("x", "ks"),
+                 ("q", "k"), ("c", "k"), ("y", "i"), ("w", "v"), ("h", "")):
+        w = w.replace(a, b)
+    return re.sub(r"(.)\1+", r"\1", w)
+
+
+def _weight(p: str) -> float:
+    return sum(0.4 if ch in _VOWELS else 1.0 for ch in p)
+
+
+def _substitution_cost(a: str, b: str) -> float:
+    if a == b:
+        return 0.0
+    if a in _VOWELS and b in _VOWELS:
+        return 0.25
+    if a in _VOWELS or b in _VOWELS:
+        return 1.4
+    ca, cb = _SOUND_CLASS.get(a), _SOUND_CLASS.get(b)
+    if ca and ca == cb:
+        return 0.3
+    if ca and cb and frozenset((ca, cb)) in _NEAR_CLASSES:
+        return 0.6
+    return 1.0
+
+
+def phonetic_similarity(a: str, b: str) -> float:
+    """1.0 for the same sounds, falling with the weighted edit distance of the phone strings."""
+    pa, pb = _phones(a), _phones(b)
+    if not pa or not pb:
+        return 0.0
+    prev = [0.0]
+    for ch in pb:
+        prev.append(prev[-1] + (0.4 if ch in _VOWELS else 1.0))
+    for ca in pa:
+        cur = [prev[0] + (0.4 if ca in _VOWELS else 1.0)]
+        for j, cb in enumerate(pb, 1):
+            cur.append(min(prev[j] + (0.4 if ca in _VOWELS else 1.0),
+                           cur[j - 1] + (0.4 if cb in _VOWELS else 1.0),
+                           prev[j - 1] + _substitution_cost(ca, cb)))
+        prev = cur
+    return max(0.0, 1.0 - prev[-1] / max(_weight(pa), _weight(pb)))
+
+
+def _phonetic_suggestion(part: str) -> Optional[str]:
+    scored = sorted(((phonetic_similarity(part, k), k) for k in KNOWN_NAMES), reverse=True)
+    (best, best_name), (second, _) = scored[0], scored[1]
+    if best >= PHONETIC_THRESHOLD and best - second >= PHONETIC_MIN_LEAD:
+        return best_name
+    return None
+
+
 def suggest(name: str) -> Optional[List[str]]:
     """
     None when the name is a known medicine (or empty). Otherwise a list, possibly
@@ -163,4 +238,8 @@ def suggest(name: str) -> Optional[List[str]]:
               and SequenceMatcher(None, part, best_name).ratio() >= WEAK_MIN_SPELLING
               and best - scored[1][0] >= WEAK_MIN_LEAD):
             suggestions.append(best_name.title())
+        else:
+            fallback = _phonetic_suggestion(part)
+            if fallback:
+                suggestions.append(fallback.title())
     return suggestions

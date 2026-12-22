@@ -36,7 +36,7 @@ export interface UnsupportedItem {
   id: string;
   medication_index: number;
   medication_name: string | null;
-  check: "evidence" | "name" | "strength" | "spelling";
+  check: "evidence" | "name" | "strength" | "spelling" | "duration";
   reason: string;
   /** For "spelling": known medicines the heard name sounds like. */
   suggestions?: string[];
