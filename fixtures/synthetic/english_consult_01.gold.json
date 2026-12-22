@@ -1,0 +1,12 @@
+{
+  "id": "en_synthetic_01",
+  "provenance": "SYNTHETIC: script written for testing, spoken by Windows offline TTS voices (David, Zira). No real person or patient.",
+  "language": "en",
+  "transcript_source": "english_consult_01.txt (speaker labels removed, lines joined with spaces)",
+  "medications": [
+    {"name": "paracetamol", "strength": "650 mg", "frequency": "three times a day", "duration": "5 days"},
+    {"name": "cetirizine", "strength": "10 mg", "frequency": "once a day", "duration": "5 days"}
+  ],
+  "tests": ["complete blood count"],
+  "follow_up": "1 week"
+}

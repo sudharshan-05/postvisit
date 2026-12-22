@@ -19,7 +19,9 @@ from src.guidelines.source_registry import get_guideline_registry
 logger = logging.getLogger("postvisit.routes.guidelines")
 
 router = APIRouter(
-    tags=["Clinical Guidelines"]
+    tags=["Clinical Guidelines"],
+    # Every route needs a signed-in user, including the curated source lookups.
+    dependencies=[Depends(get_verified_user)],
 )
 
 

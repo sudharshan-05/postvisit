@@ -1,0 +1,44 @@
+{
+  "description": "Step D evaluation set. Audio files are not committed (see .gitignore); they must be present locally. Items without a gold transcript are used for latency only.",
+  "labelled_csv": "tests/expected_transcripts.csv",
+  "labelled_csv_audio_dir": "tests",
+  "labelled_csv_provenance": "Labelled Tamil/code-mixed medical instruction lines. Audio stated by the repo owner to be synthetic or consented.",
+  "items": [
+    {
+      "id": "en_synthetic_01",
+      "audio": "fixtures/synthetic/english_consult_01.wav",
+      "language": "en",
+      "gold_transcript_file": "fixtures/synthetic/english_consult_01.txt",
+      "gold_labels_file": "fixtures/synthetic/english_consult_01.gold.json",
+      "provenance": "SYNTHETIC: Windows offline TTS, script in the repo. Rebuild with fixtures/synthetic/make_english_consult.ps1."
+    },
+    {
+      "id": "ta_two_speaker_01",
+      "audio": "test_two_speaker_tamil.wav",
+      "language": "ta",
+      "provenance": "Synthetic or consented (repo owner). No gold transcript: latency only."
+    },
+    {
+      "id": "ta_test3",
+      "audio": "test3.mp4",
+      "language": "ta",
+      "provenance": "Synthetic or consented (repo owner). No gold transcript: latency only."
+    },
+    {
+      "id": "ta_test4",
+      "audio": "test4.mp4",
+      "language": "ta",
+      "provenance": "Synthetic or consented (repo owner). No gold transcript: latency only."
+    },
+    {
+      "id": "ta_test5",
+      "audio": "test5.mp4",
+      "language": "ta",
+      "provenance": "Synthetic or consented (repo owner). No gold transcript: latency only."
+    }
+  ],
+  "excluded": [
+    {"audio": "test2.mp4", "reason": "Same duration (34.45 s) as test_two_speaker_tamil.wav; likely a re-encode of the same recording."},
+    {"audio": "test.wav, audio/test.wav", "reason": "Byte-identical decoded audio to tests/test01.wav."}
+  ]
+}

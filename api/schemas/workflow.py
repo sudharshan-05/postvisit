@@ -93,7 +93,7 @@ class DoctorReviewRequest(BaseModel):
     """
     Request payload for doctor approval or clinical amendment.
     """
-    doctor_name: str = Field(description="Name or ID of reviewing physician")
+    doctor_name: Optional[str] = Field(default=None, description="Ignored: the signer is taken from the verified token")
     decision: str = Field(default="approved", description="'approved' or 'amended'")
     notes: Optional[str] = Field(default=None, description="Doctor clinical remarks")
     corrected_medical_record: Optional[Dict[str, Any]] = Field(

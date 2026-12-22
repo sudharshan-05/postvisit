@@ -33,11 +33,15 @@ from api.services.consultation_service import (
     get_consultation_service
 )
 
+from api.auth import require_doctor
+
 logger = logging.getLogger("postvisit.routes.consultations")
 
+# Every consultation route is clinician-only: upload, read, transcript edits, sign-off.
 router = APIRouter(
     prefix="/api/v1/consultations",
-    tags=["Consultations"]
+    tags=["Consultations"],
+    dependencies=[Depends(require_doctor)],
 )
 
 
@@ -321,12 +325,14 @@ async def get_consultation_progress_endpoint(
 async def submit_doctor_review(
     consultation_id: str,
     payload: DoctorReviewRequest,
+    doctor: dict = Depends(require_doctor),
     consultation_service: ConsultationService = Depends(get_consultation_service)
 ):
     try:
         result = consultation_service.review_consultation(
             consultation_id=consultation_id,
-            doctor_name=payload.doctor_name,
+            # Signer comes from the verified token, never from the request body.
+            doctor_name=doctor.get("doctor_name") or doctor["user_id"],
             decision=payload.decision,
             notes=payload.notes,
             corrected_medical_record=payload.corrected_medical_record

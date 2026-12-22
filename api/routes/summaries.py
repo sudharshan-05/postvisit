@@ -177,7 +177,8 @@ async def review_summary_endpoint(
     try:
         updated = summary_service.review_summary(
             summary_id=summary_id,
-            doctor_name=payload.doctor_name,
+            # Signer comes from the verified token, never from the request body.
+            doctor_name=auth["doctor_name"],
             decision=payload.decision,
             notes=payload.notes,
             corrected_summary=payload.corrected_summary.model_dump() if payload.corrected_summary else None,

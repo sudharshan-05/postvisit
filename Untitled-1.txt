@@ -1,0 +1,41 @@
+
+; ColdGuard - AVR Assembly example
+; Target: ATmega328P (Arduino UNO)
+; Reed switch: Arduino D4 = PD4
+; INPUT_PULLUP behaviour:
+;   PD4 LOW  -> switch connected to GND
+;   PD4 HIGH -> switch open / not connected to GND
+
+.include "m328pdef.inc"
+
+.org 0x0000
+    rjmp RESET
+
+RESET:
+    ; Initialize stack pointer
+    ldi r16, HIGH(RAMEND)
+    out SPH, r16
+    ldi r16, LOW(RAMEND)
+    out SPL, r16
+
+    ; Configure PD4 as input
+    cbi DDRD, DDD4
+
+    ; Enable internal pull-up resistor
+    sbi PORTD, PORTD4
+
+MAIN:
+    ; Read Port D
+    in r17, PIND
+
+    ; Test bit PD4
+    sbrs r17, PIND4
+    rjmp DOOR_CLOSED
+
+DOOR_OPEN:
+    ldi r16, 1
+    rjmp MAIN
+
+DOOR_CLOSED:
+    ldi r16, 0
+    rjmp MAIN
