@@ -391,10 +391,7 @@ def extract_medical_record(transcript: str) -> Dict[str, Any]:
                                                             clean_transcript)
     if sanitized_data["unsupported_items"]:
         sanitized_data["requires_doctor_review"] = True
-    from src.guardrails.grounding_guardrail import unknown_medication_notes
-    for note in unknown_medication_notes(sanitized_data.get("medications") or []):
-        if note not in sanitized_data.setdefault("uncertain_items", []):
-            sanitized_data["uncertain_items"].append(note)
+
     if provenance["method"] != "llm":
         # The doctor must know this record was not produced by the language model.
         sanitized_data["requires_doctor_review"] = True

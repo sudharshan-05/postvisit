@@ -1296,7 +1296,7 @@ class PatientService:
                         how = ", ".join(v for v in (m_freq, m_timing) if v)
                         line = f"• **{m_name}**" + (f" ({m_dose})" if m_dose else "")
                         if how:
-                            line += f": take {how}."
+                            line += f": {how}." if is_tamil_request else f": take {how}."
                         else:
                             line += (": எப்படி எடுக்க வேண்டும் என்பது பதிவில் இல்லை - மருத்துவரிடம் கேளுங்கள்."
                                      if is_tamil_request else ": how to take it was not recorded - please ask your doctor.")

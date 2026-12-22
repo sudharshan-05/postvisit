@@ -147,3 +147,17 @@ def test_signoff_blocked_on_misheard_name_then_allowed_with_doctor_choice():
     saved = get_consultation_repository().get_by_id(cid)["medical_record"]
     assert saved["medications"][0]["name"] == "Cetirizine"
     assert saved["unsupported_items"] == [] or all(f["id"] == "cetirizine:name" for f in saved["unsupported_items"])
+
+
+def test_weaker_misspelling_still_gets_the_clear_suggestion():
+    # Seen in the end-to-end run: Whisper wrote "Keterize" (sound score 0.89).
+    flags = check_medications([{**MISHEARD, "name": "Keterize"}], EN_SENTENCE.replace("KeteriZen", "Keterize"))
+    assert [(f["check"], f["suggestions"]) for f in flags] == [("spelling", ["Cetirizine"])]
+
+
+def test_unknown_name_blocks_without_a_guess():
+    # No clear sound-alike: no suggestion, but sign-off still needs the doctor.
+    for name in ("Amoxi", "Paracet", "Xyzolin"):
+        flags = [f for f in check_medications([{"name": name, "source_text": f"take {name}"}], f"take {name}")
+                 if f["check"] == "spelling"]
+        assert [(f["id"].split(":")[1], f["suggestions"]) for f in flags] == [("spelling", [])], name

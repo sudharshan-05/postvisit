@@ -8,9 +8,9 @@ A medication is flagged when any of these fails:
 2. name       - the drug name sounds like a word (or 2-3 adjacent words) of that evidence;
 3. strength   - the number in its strength (e.g. 650 in "650 mg") is said in the evidence,
                 as digits, English number words or Tamil number words;
-4. spelling   - the name is a known medicine, or does not sound like one. A name
-                such as "KeteriZen" that sounds like a known medicine (Cetirizine)
-                is flagged with "suggestions" (src/guardrails/drug_lexicon.py).
+4. spelling   - the name is on the medicine list (src/guardrails/drug_lexicon.py).
+                Otherwise it is flagged, with "suggestions" when it clearly sounds
+                like a listed medicine ("KeteriZen", "Keterize" -> Cetirizine).
 
 Tamil-script speech is transliterated to Latin and both sides are reduced to a
 consonant skeleton (paracetamol and பேராசிட்டமால் both give "prstml"), so English
@@ -199,16 +199,6 @@ def name_in_evidence(name: str, evidence: str) -> bool:
     return False
 
 
-def unknown_medication_notes(medications: List[Dict[str, Any]]) -> List[str]:
-    """Names that are not on the medicine list and sound like nothing on it (not blocking)."""
-    notes = []
-    for med in medications or []:
-        name = (med.get("name") or "").strip()
-        if name and suggest(name) == []:
-            notes.append(f"'{name}' is not in PostVisit's medicine list. Check the spelling before signing off.")
-    return notes
-
-
 def check_medications(medications: List[Dict[str, Any]], transcript: str) -> List[Dict[str, Any]]:
     """Returns one flag per failed check; an empty list means every medication is grounded."""
     transcript_tokens = set(_tokens(transcript))
@@ -229,6 +219,10 @@ def check_medications(medications: List[Dict[str, Any]], transcript: str) -> Lis
         if suggestions:
             flag("spelling", f"'{name}' is not a known medicine name. Did you mean {' or '.join(suggestions)}? "
                              "Speech recognition may have misheard it.", suggestions=suggestions)
+        elif suggestions == []:
+            flag("spelling", f"'{name}' is not in PostVisit's medicine list. Check the spelling against the "
+                             "recording; it may be misheard, or a medicine the list does not have.",
+                 suggestions=[])
 
         ev_tokens = _tokens(evidence)
         if not ev_tokens:

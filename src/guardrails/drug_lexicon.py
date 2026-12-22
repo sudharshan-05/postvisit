@@ -14,8 +14,10 @@ pharmacovigilance guardrail paper, arXiv 2407.18322).
 
 The list holds common outpatient generic names (largely from India's National
 List of Essential Medicines 2022) and widely used Indian brand names. It is not
-complete: a name that is neither on the list nor close to anything on it is only
-noted for the doctor, not blocked.
+complete, so a name that is not on it blocks sign-off until the doctor confirms
+or corrects it: a real medicine missing from the list costs one click, a
+misheard name ("Keterize") reaching the patient costs far more. Suggestions are
+offered only when one medicine clearly sounds closest.
 """
 
 import re
@@ -90,8 +92,14 @@ _KNOWN_SET = set(KNOWN_NAMES)
 _FORM_WORDS = r"\b(tablets?|tabs?|capsules?|caps?|syrup|suspension|drops?|injection|inj|cream|ointment|gel|" \
               r"inhaler|sachet|mg|mcg|ml|g|iu|units?|sr|er|xr|cr|od|forte|plus|ds)\b"
 
-SUGGESTION_THRESHOLD = 0.95  # sound-alike key similarity; real misspellings score 1.0
+SUGGESTION_THRESHOLD = 0.95  # sound-alike key similarity; most misspellings score 1.0
 TIE_MARGIN = 0.03            # candidates this close to the best are all suggested
+# A weaker sound match is suggested only with similar spelling and a clear lead:
+# "Keterize" -> Cetirizine (0.89, next 0.75). "Amoxi" (amikacin 0.89, spelling
+# 0.46) and "Paracet" (paroxetine = paracetamol = 0.80) get no suggestion.
+WEAK_THRESHOLD = 0.85
+WEAK_MIN_SPELLING = 0.6
+WEAK_MIN_LEAD = 0.1
 MIN_NAME_LENGTH = 5          # shorter words are too ambiguous to suggest for
 
 
@@ -138,18 +146,21 @@ def sound_similarity(a: str, b: str) -> float:
 
 def suggest(name: str) -> Optional[List[str]]:
     """
-    None when the name is known (or too short to judge). Otherwise the known
-    medicines it sounds like (best first, possibly empty).
+    None when the name is a known medicine (or empty). Otherwise a list, possibly
+    empty, of known medicines it clearly sounds like, best first.
     """
-    if is_known(name):
-        return None
-    unknown = [p for p in _parts(name) if not _is_known_part(p)]
-    if not unknown or all(len(p.replace(" ", "")) < MIN_NAME_LENGTH for p in unknown):
+    if not normalize_name(name) or is_known(name):
         return None
     suggestions: List[str] = []
-    for part in unknown:
+    for part in (p for p in _parts(name) if not _is_known_part(p)):
+        if len(part.replace(" ", "")) < MIN_NAME_LENGTH:
+            continue
         scored = sorted(((sound_similarity(part, k), k) for k in KNOWN_NAMES), reverse=True)
-        best = scored[0][0] if scored else 0.0
+        best, best_name = scored[0]
         if best >= SUGGESTION_THRESHOLD:
             suggestions += [k.title() for s, k in scored if s >= best - TIE_MARGIN][:2]
+        elif (best >= WEAK_THRESHOLD
+              and SequenceMatcher(None, part, best_name).ratio() >= WEAK_MIN_SPELLING
+              and best - scored[1][0] >= WEAK_MIN_LEAD):
+            suggestions.append(best_name.title())
     return suggestions
