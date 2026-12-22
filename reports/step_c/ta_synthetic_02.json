@@ -1,0 +1,814 @@
+{
+  "label": "ta_synthetic_02",
+  "audio_file": "test_two_speaker_tamil.wav",
+  "data_provenance": "synthetic or consented (stated by repo owner); not real patient data",
+  "started_at": "2026-12-22T20:23:20.956524+00:00",
+  "app_env": "production",
+  "storage_mode": "in-memory",
+  "supabase_connected": false,
+  "llm_model": "qwen/qwen3.8-27b",
+  "hardware": {
+    "machine": "AMD64",
+    "processor": "Intel64 Family 6 Model 186 Stepping 2, GenuineIntel",
+    "os": "Windows-10-10.0.26300-SP0",
+    "torch_device": "cpu"
+  },
+  "stages": {
+    "upload": {
+      "http_status": 200,
+      "seconds": 0.038,
+      "response": {
+        "consultation_id": "3502582d-5b81-47ae-877f-c460a588fc54",
+        "workflow_id": "acdb8b30-0935-4551-9411-fc06c79790b1",
+        "status": "queued"
+      }
+    },
+    "worker": {
+      "final_status": "pending_doctor_review",
+      "wall_seconds": 37.62,
+      "steps": [
+        {
+          "step": "VALIDATING_INPUT",
+          "status": "completed",
+          "attempt": 1,
+          "seconds": 0.002,
+          "error": null
+        },
+        {
+          "step": "PROCESSING_AUDIO",
+          "status": "completed",
+          "attempt": 1,
+          "seconds": 2.49,
+          "error": null
+        },
+        {
+          "step": "TRANSCRIBING",
+          "status": "completed",
+          "attempt": 1,
+          "seconds": 32.322,
+          "error": null
+        },
+        {
+          "step": "VALIDATING_TRANSCRIPT",
+          "status": "completed",
+          "attempt": 1,
+          "seconds": 0.0,
+          "error": null
+        },
+        {
+          "step": "EXTRACTING_MEDICAL_DATA",
+          "status": "completed",
+          "attempt": 1,
+          "seconds": 2.519,
+          "error": null
+        },
+        {
+          "step": "VALIDATING_MEDICAL_DATA",
+          "status": "completed",
+          "attempt": 1,
+          "seconds": 0.002,
+          "error": null
+        },
+        {
+          "step": "PERSISTING_RESULT",
+          "status": "completed",
+          "attempt": 1,
+          "seconds": 0.0,
+          "error": null
+        }
+      ],
+      "worker_crash": [],
+      "transcript": [
+        {
+          "start": 1.32,
+          "end": 9.78,
+          "speaker": "Patient",
+          "text": "டாக்டர் எனக்கு மூணு நாளாக ஃபீவர் இருக்குது பாடி பெயினும் இருக்குது நைட் டைமில் ஹெட்ேக் அதிகமாக இருக்குது சாப்பிடவும் கொஞ்சம் கஷ்டமாக இருக்குது"
+        },
+        {
+          "start": 10.65,
+          "end": 21.91,
+          "speaker": "Doctor",
+          "text": "சரி கவலைப்பட வேண்டாம் பேராசிட்டமால் சிக்ஸ் ஃபிஃப்டி எம்ஜி காலை மற்றும் இரவு சாப்படு பிறகு எடுத்துக்கொள்ளுங்கள் அஞ்சு நாள் தொடர்ந்து எடுத்துக்கோங்க மெட்டாஃபார்மின் ஃபைவ் ஹண்ட்ரட் எம்ஜி"
+        },
+        {
+          "start": 22.89,
+          "end": 34.45,
+          "speaker": "Doctor",
+          "text": "டின்னருக்கு பிறகு எடுத்துக்கோங்க நைட்டு விட்டமின் டி கேப்்சூல் வாரத்துக்கு ஒரு முறைய தான் எடுத்துக்கோங்க நிறைய தண்ணி குடிங்க நல்லா ரெஸ்ட் எடுங்க ஒரு வாரம் கழித்து திருப்பி வாங்க பார்க்கலாம்"
+        }
+      ],
+      "medical_record": {
+        "medications": [
+          {
+            "name": "Paracetamol",
+            "strength": "650 mg",
+            "dose": "1 tablet",
+            "route": "oral",
+            "frequency": "twice daily",
+            "specific_schedule": [
+              "morning",
+              "night"
+            ],
+            "timing": "after food",
+            "duration": "5 days",
+            "source_speaker": "Doctor",
+            "source_text": "பேராசிட்டமால் சிக்ஸ் ஃபிஃப்டி எம்ஜி காலை மற்றும் இரவு சாப்படு பிறகு எடுத்துக்கொள்ளுங்கள் அஞ்சு நாள் தொடர்ந்து எடுத்துக்கோங்க",
+            "source_start": 10.0,
+            "source_end": 22.0
+          },
+          {
+            "name": "Metformin",
+            "strength": "500 mg",
+            "dose": "1 tablet",
+            "route": "oral",
+            "frequency": "once daily",
+            "specific_schedule": [
+              "night"
+            ],
+            "timing": "after dinner",
+            "duration": null,
+            "source_speaker": "Doctor",
+            "source_text": "மெட்டாஃபார்மின் ஃபைவ் ஹண்ட்ரட் எம்ஜி டின்னருக்கு பிறகு எடுத்துக்கோங்க",
+            "source_start": 22.0,
+            "source_end": 22.0
+          },
+          {
+            "name": "Vitamin D",
+            "strength": null,
+            "dose": "1 capsule",
+            "route": "oral",
+            "frequency": "once weekly",
+            "specific_schedule": null,
+            "timing": null,
+            "duration": null,
+            "source_speaker": "Doctor",
+            "source_text": "விட்டமின் டி கேப்்சூல் வாரத்துக்கு ஒரு முறைய தான் எடுத்துக்கோங்க",
+            "source_start": 22.0,
+            "source_end": 22.0
+          }
+        ],
+        "tests": [],
+        "instructions": [
+          "Drink plenty of water",
+          "Take proper rest"
+        ],
+        "follow_up": {
+          "time": "1 week",
+          "instructions": "Come back for review"
+        },
+        "warnings": [],
+        "symptoms_mentioned": [
+          "Fever",
+          "Body pain",
+          "Headache",
+          "Difficulty eating"
+        ],
+        "uncertain_items": [
+          "Medication 'Metformin': Explicit duration not stated in transcript.",
+          "Medication 'Vitamin D': Explicit timing, duration not stated in transcript."
+        ],
+        "requires_doctor_review": true,
+        "extraction_provenance": {
+          "method": "llm",
+          "provider": "groq",
+          "model": "qwen/qwen3.8-27b",
+          "failed_providers": []
+        },
+        "unsupported_items": [],
+        "doctor_confirmed_items": []
+      },
+      "validation": {
+        "status": "valid",
+        "errors": [],
+        "warnings": []
+      },
+      "error": null,
+      "input": {
+        "filename": "test_two_speaker_tamil.wav",
+        "media_type": "audio/wav",
+        "duration_seconds": 34.45
+      }
+    },
+    "doctor_signoff": {
+      "http_status": 200,
+      "seconds": 0.01,
+      "response": {
+        "consultation_id": "3502582d-5b81-47ae-877f-c460a588fc54",
+        "status": "completed",
+        "reviewed_by": "dr.synthetic",
+        "decision": "approved",
+        "message": "Consultation successfully approved and signed by physician."
+      },
+      "flag_decisions": []
+    },
+    "summary": {
+      "http_status": 200,
+      "seconds": 65.688,
+      "response": {
+        "id": "69fe1e36-ff91-450f-bf55-e9c56dfa1336",
+        "consultation_id": "3502582d-5b81-47ae-877f-c460a588fc54",
+        "language": "ta",
+        "version": 1,
+        "status": "PENDING_SUMMARY_REVIEW",
+        "generated_summary": {
+          "overview": "உங்கள் வருகையின்போது காய்ச்சல், உடல் வலி, தலைவலி மற்றும் சாப்பிட சிரமம் ஆகிய அறிகுறிகளுக்கு மருத்துவர் மருந்துகள் பரிந்துரைத்தார். மொத்தம் மூன்று மருந்துகள் — Paracetamol, Metformin மற்றும் Vitamin D — பரிந்துரைக்கப்பட்டுள்ளன. ஒரு வாரத்திற்குப் பிறகு மறுபரிசீலனைக்கு வர வேண்டும் என்று மருத்துவர் கூறினார்.",
+          "symptoms_discussed": [
+            "காய்ச்சல் (Fever)",
+            "உடல் வலி (Body pain)",
+            "தலைவலி (Headache)",
+            "சாப்பிட சிரமம் (Difficulty eating)"
+          ],
+          "medications": [
+            {
+              "medication_name": "Paracetamol",
+              "strength": "650 mg",
+              "dose": "1 tablet",
+              "route": "வாய்வழி (oral)",
+              "frequency": "தினமும் இரண்டு முறை (காலை மற்றும் இரவு)",
+              "timing": "சாப்பிட்ட பிறகு",
+              "duration": "5 நாட்கள்",
+              "instructions": "காலையில் சாப்பிட்ட பிறகு 1 மாத்திரை மற்றும் இரவில் சாப்பிட்ட பிறகு 1 மாத்திரை — 5 நாட்கள் தொடர்ந்து எடுத்துக்கொள்ளவும்.",
+              "source_index": 0
+            },
+            {
+              "medication_name": "Metformin",
+              "strength": "500 mg",
+              "dose": "1 tablet",
+              "route": "வாய்வழி (oral)",
+              "frequency": "தினமும் ஒரு முறை (இரவு)",
+              "timing": "இரவு உணவுக்குப் பிறகு",
+              "duration": "மருத்துவர் குறிப்பிடவில்லை",
+              "instructions": "இரவு உணவு சாப்பிட்ட பிறகு 1 மாத்திரை எடுத்துக்கொள்ளவும். எவ்வளவு நாட்கள் தொடர வேண்டும் என்பது மருத்துவரால் தெளிவுபடுத்தப்படவில்லை — அடுத்த வருகையின்போது கேளுங்கள்.",
+              "source_index": 1
+            },
+            {
+              "medication_name": "Vitamin D",
+              "strength": "மருத்துவர் குறிப்பிடவில்லை",
+              "dose": "1 capsule",
+              "route": "வாய்வழி (oral)",
+              "frequency": "வாரத்தில் ஒரு முறை",
+              "timing": "மருத்துவர் குறிப்பிடவில்லை",
+              "duration": "மருத்துவர் குறிப்பிடவில்லை",
+              "instructions": "வாரத்துக்கு ஒரு முறை 1 கேப்சூல் எடுத்துக்கொள்ளவும். எப்போது (காலை/இரவு) மற்றும் எவ்வளவு நாட்கள் என்பது மருத்துவரால் தெளிவுபடுத்தப்படவில்லை — அடுத்த வருகையின்போது கேளுங்கள்.",
+              "source_index": 2
+            }
+          ],
+          "tests_ordered": [],
+          "self_care_instructions": [
+            "நிறைய தண்ணீர் குடியுங்கள்",
+            "போதிய ஓய்வு எடுத்துக்கொள்ளுங்கள்"
+          ],
+          "warnings_and_precautions": [
+            "மருத்துவர் இந்த வருகையின்போது சிறப்பு எச்சரிக்கைகள் அல்லது ஆபத்து அறிகுறிகள் குறித்து எதுவும் தெரிவிக்கவில்லை."
+          ],
+          "when_to_visit_again": "1 வாரத்திற்குப் பிறகு மருத்துவரிடம் மறுபரிசீலனைக்கு (follow-up) வர வேண்டும்.",
+          "unspecified_or_uncertain_info": [
+            "Metformin மாத்திரையை எவ்வளவு நாட்கள் தொடர்ந்து எடுத்துக்கொள்ள வேண்டும் என்பது மருத்துவர் தெளிவுபடுத்தவில்லை.",
+            "Vitamin D கேப்சூலின் அளவு (strength / mg அல்லது IU) மருத்துவர் தெளிவுபடுத்தவில்லை.",
+            "Vitamin D கேப்சூலை எப்போது (காலை அல்லது இரவு, சாப்பிட்ட முன்/பிறகு) எடுத்துக்கொள்ள வேண்டும் என்பது மருத்துவர் தெளிவுபடுத்தவில்லை.",
+            "Vitamin D கேப்சூலை எவ்வளவு காலம் தொடர்ந்து எடுத்துக்கொள்ள வேண்டும் என்பது மருத்துவர் தெளிவுபடுத்தவில்லை."
+          ]
+        },
+        "reviewed_summary": null,
+        "reviewed_by": null,
+        "reviewed_at": null,
+        "review_decision": null,
+        "review_notes": null,
+        "source_record_hash": "51cfa6fbc1a4b5d2447d53b8fca9e0ff529cae8b83e54686c95e5559af61d31d",
+        "idempotency_key": null,
+        "agent_version": "1.0.0",
+        "prompt_version": "1.0.0",
+        "created_at": "2026-12-22T20:25:04.523337+00:00",
+        "updated_at": "2026-12-22T20:25:04.523337+00:00",
+        "summary_content": {
+          "overview": "உங்கள் வருகையின்போது காய்ச்சல், உடல் வலி, தலைவலி மற்றும் சாப்பிட சிரமம் ஆகிய அறிகுறிகளுக்கு மருத்துவர் மருந்துகள் பரிந்துரைத்தார். மொத்தம் மூன்று மருந்துகள் — Paracetamol, Metformin மற்றும் Vitamin D — பரிந்துரைக்கப்பட்டுள்ளன. ஒரு வாரத்திற்குப் பிறகு மறுபரிசீலனைக்கு வர வேண்டும் என்று மருத்துவர் கூறினார்.",
+          "symptoms_discussed": [
+            "காய்ச்சல் (Fever)",
+            "உடல் வலி (Body pain)",
+            "தலைவலி (Headache)",
+            "சாப்பிட சிரமம் (Difficulty eating)"
+          ],
+          "medications": [
+            {
+              "medication_name": "Paracetamol",
+              "strength": "650 mg",
+              "dose": "1 tablet",
+              "route": "வாய்வழி (oral)",
+              "frequency": "தினமும் இரண்டு முறை (காலை மற்றும் இரவு)",
+              "timing": "சாப்பிட்ட பிறகு",
+              "duration": "5 நாட்கள்",
+              "instructions": "காலையில் சாப்பிட்ட பிறகு 1 மாத்திரை மற்றும் இரவில் சாப்பிட்ட பிறகு 1 மாத்திரை — 5 நாட்கள் தொடர்ந்து எடுத்துக்கொள்ளவும்.",
+              "source_index": 0
+            },
+            {
+              "medication_name": "Metformin",
+              "strength": "500 mg",
+              "dose": "1 tablet",
+              "route": "வாய்வழி (oral)",
+              "frequency": "தினமும் ஒரு முறை (இரவு)",
+              "timing": "இரவு உணவுக்குப் பிறகு",
+              "duration": "மருத்துவர் குறிப்பிடவில்லை",
+              "instructions": "இரவு உணவு சாப்பிட்ட பிறகு 1 மாத்திரை எடுத்துக்கொள்ளவும். எவ்வளவு நாட்கள் தொடர வேண்டும் என்பது மருத்துவரால் தெளிவுபடுத்தப்படவில்லை — அடுத்த வருகையின்போது கேளுங்கள்.",
+              "source_index": 1
+            },
+            {
+              "medication_name": "Vitamin D",
+              "strength": "மருத்துவர் குறிப்பிடவில்லை",
+              "dose": "1 capsule",
+              "route": "வாய்வழி (oral)",
+              "frequency": "வாரத்தில் ஒரு முறை",
+              "timing": "மருத்துவர் குறிப்பிடவில்லை",
+              "duration": "மருத்துவர் குறிப்பிடவில்லை",
+              "instructions": "வாரத்துக்கு ஒரு முறை 1 கேப்சூல் எடுத்துக்கொள்ளவும். எப்போது (காலை/இரவு) மற்றும் எவ்வளவு நாட்கள் என்பது மருத்துவரால் தெளிவுபடுத்தப்படவில்லை — அடுத்த வருகையின்போது கேளுங்கள்.",
+              "source_index": 2
+            }
+          ],
+          "tests_ordered": [],
+          "self_care_instructions": [
+            "நிறைய தண்ணீர் குடியுங்கள்",
+            "போதிய ஓய்வு எடுத்துக்கொள்ளுங்கள்"
+          ],
+          "warnings_and_precautions": [
+            "மருத்துவர் இந்த வருகையின்போது சிறப்பு எச்சரிக்கைகள் அல்லது ஆபத்து அறிகுறிகள் குறித்து எதுவும் தெரிவிக்கவில்லை."
+          ],
+          "when_to_visit_again": "1 வாரத்திற்குப் பிறகு மருத்துவரிடம் மறுபரிசீலனைக்கு (follow-up) வர வேண்டும்.",
+          "unspecified_or_uncertain_info": [
+            "Metformin மாத்திரையை எவ்வளவு நாட்கள் தொடர்ந்து எடுத்துக்கொள்ள வேண்டும் என்பது மருத்துவர் தெளிவுபடுத்தவில்லை.",
+            "Vitamin D கேப்சூலின் அளவு (strength / mg அல்லது IU) மருத்துவர் தெளிவுபடுத்தவில்லை.",
+            "Vitamin D கேப்சூலை எப்போது (காலை அல்லது இரவு, சாப்பிட்ட முன்/பிறகு) எடுத்துக்கொள்ள வேண்டும் என்பது மருத்துவர் தெளிவுபடுத்தவில்லை.",
+            "Vitamin D கேப்சூலை எவ்வளவு காலம் தொடர்ந்து எடுத்துக்கொள்ள வேண்டும் என்பது மருத்துவர் தெளிவுபடுத்தவில்லை."
+          ],
+          "diagnosis_summary": "உங்கள் வருகையின்போது காய்ச்சல், உடல் வலி, தலைவலி மற்றும் சாப்பிட சிரமம் ஆகிய அறிகுறிகளுக்கு மருத்துவர் மருந்துகள் பரிந்துரைத்தார். மொத்தம் மூன்று மருந்துகள் — Paracetamol, Metformin மற்றும் Vitamin D — பரிந்துரைக்கப்பட்டுள்ளன. ஒரு வாரத்திற்குப் பிறகு மறுபரிசீலனைக்கு வர வேண்டும் என்று மருத்துவர் கூறினார்.",
+          "doctor_instructions": [
+            "நிறைய தண்ணீர் குடியுங்கள்",
+            "போதிய ஓய்வு எடுத்துக்கொள்ளுங்கள்"
+          ],
+          "symptoms_explained": [
+            "காய்ச்சல் (Fever)",
+            "உடல் வலி (Body pain)",
+            "தலைவலி (Headache)",
+            "சாப்பிட சிரமம் (Difficulty eating)"
+          ],
+          "precautions": [
+            "மருத்துவர் இந்த வருகையின்போது சிறப்பு எச்சரிக்கைகள் அல்லது ஆபத்து அறிகுறிகள் குறித்து எதுவும் தெரிவிக்கவில்லை."
+          ],
+          "follow_up": "1 வாரத்திற்குப் பிறகு மருத்துவரிடம் மறுபரிசீலனைக்கு (follow-up) வர வேண்டும்.",
+          "medications_list": [
+            {
+              "name": "Paracetamol",
+              "dosage": "650 mg",
+              "instructions": "காலையில் சாப்பிட்ட பிறகு 1 மாத்திரை மற்றும் இரவில் சாப்பிட்ட பிறகு 1 மாத்திரை — 5 நாட்கள் தொடர்ந்து எடுத்துக்கொள்ளவும்.",
+              "timing": "சாப்பிட்ட பிறகு"
+            },
+            {
+              "name": "Metformin",
+              "dosage": "500 mg",
+              "instructions": "இரவு உணவு சாப்பிட்ட பிறகு 1 மாத்திரை எடுத்துக்கொள்ளவும். எவ்வளவு நாட்கள் தொடர வேண்டும் என்பது மருத்துவரால் தெளிவுபடுத்தப்படவில்லை — அடுத்த வருகையின்போது கேளுங்கள்.",
+              "timing": "இரவு உணவுக்குப் பிறகு"
+            },
+            {
+              "name": "Vitamin D",
+              "dosage": "மருத்துவர் குறிப்பிடவில்லை",
+              "instructions": "வாரத்துக்கு ஒரு முறை 1 கேப்சூல் எடுத்துக்கொள்ளவும். எப்போது (காலை/இரவு) மற்றும் எவ்வளவு நாட்கள் என்பது மருத்துவரால் தெளிவுபடுத்தப்படவில்லை — அடுத்த வருகையின்போது கேளுங்கள்.",
+              "timing": "மருத்துவர் குறிப்பிடவில்லை"
+            }
+          ]
+        },
+        "doctor_reviewed": false
+      }
+    },
+    "summary_approval": {
+      "http_status": 200,
+      "seconds": 0.007,
+      "response": {
+        "id": "69fe1e36-ff91-450f-bf55-e9c56dfa1336",
+        "consultation_id": "3502582d-5b81-47ae-877f-c460a588fc54",
+        "language": "ta",
+        "version": 1,
+        "status": "SUMMARY_APPROVED",
+        "generated_summary": {
+          "overview": "உங்கள் வருகையின்போது காய்ச்சல், உடல் வலி, தலைவலி மற்றும் சாப்பிட சிரமம் ஆகிய அறிகுறிகளுக்கு மருத்துவர் மருந்துகள் பரிந்துரைத்தார். மொத்தம் மூன்று மருந்துகள் — Paracetamol, Metformin மற்றும் Vitamin D — பரிந்துரைக்கப்பட்டுள்ளன. ஒரு வாரத்திற்குப் பிறகு மறுபரிசீலனைக்கு வர வேண்டும் என்று மருத்துவர் கூறினார்.",
+          "symptoms_discussed": [
+            "காய்ச்சல் (Fever)",
+            "உடல் வலி (Body pain)",
+            "தலைவலி (Headache)",
+            "சாப்பிட சிரமம் (Difficulty eating)"
+          ],
+          "medications": [
+            {
+              "medication_name": "Paracetamol",
+              "strength": "650 mg",
+              "dose": "1 tablet",
+              "route": "வாய்வழி (oral)",
+              "frequency": "தினமும் இரண்டு முறை (காலை மற்றும் இரவு)",
+              "timing": "சாப்பிட்ட பிறகு",
+              "duration": "5 நாட்கள்",
+              "instructions": "காலையில் சாப்பிட்ட பிறகு 1 மாத்திரை மற்றும் இரவில் சாப்பிட்ட பிறகு 1 மாத்திரை — 5 நாட்கள் தொடர்ந்து எடுத்துக்கொள்ளவும்.",
+              "source_index": 0
+            },
+            {
+              "medication_name": "Metformin",
+              "strength": "500 mg",
+              "dose": "1 tablet",
+              "route": "வாய்வழி (oral)",
+              "frequency": "தினமும் ஒரு முறை (இரவு)",
+              "timing": "இரவு உணவுக்குப் பிறகு",
+              "duration": "மருத்துவர் குறிப்பிடவில்லை",
+              "instructions": "இரவு உணவு சாப்பிட்ட பிறகு 1 மாத்திரை எடுத்துக்கொள்ளவும். எவ்வளவு நாட்கள் தொடர வேண்டும் என்பது மருத்துவரால் தெளிவுபடுத்தப்படவில்லை — அடுத்த வருகையின்போது கேளுங்கள்.",
+              "source_index": 1
+            },
+            {
+              "medication_name": "Vitamin D",
+              "strength": "மருத்துவர் குறிப்பிடவில்லை",
+              "dose": "1 capsule",
+              "route": "வாய்வழி (oral)",
+              "frequency": "வாரத்தில் ஒரு முறை",
+              "timing": "மருத்துவர் குறிப்பிடவில்லை",
+              "duration": "மருத்துவர் குறிப்பிடவில்லை",
+              "instructions": "வாரத்துக்கு ஒரு முறை 1 கேப்சூல் எடுத்துக்கொள்ளவும். எப்போது (காலை/இரவு) மற்றும் எவ்வளவு நாட்கள் என்பது மருத்துவரால் தெளிவுபடுத்தப்படவில்லை — அடுத்த வருகையின்போது கேளுங்கள்.",
+              "source_index": 2
+            }
+          ],
+          "tests_ordered": [],
+          "self_care_instructions": [
+            "நிறைய தண்ணீர் குடியுங்கள்",
+            "போதிய ஓய்வு எடுத்துக்கொள்ளுங்கள்"
+          ],
+          "warnings_and_precautions": [
+            "மருத்துவர் இந்த வருகையின்போது சிறப்பு எச்சரிக்கைகள் அல்லது ஆபத்து அறிகுறிகள் குறித்து எதுவும் தெரிவிக்கவில்லை."
+          ],
+          "when_to_visit_again": "1 வாரத்திற்குப் பிறகு மருத்துவரிடம் மறுபரிசீலனைக்கு (follow-up) வர வேண்டும்.",
+          "unspecified_or_uncertain_info": [
+            "Metformin மாத்திரையை எவ்வளவு நாட்கள் தொடர்ந்து எடுத்துக்கொள்ள வேண்டும் என்பது மருத்துவர் தெளிவுபடுத்தவில்லை.",
+            "Vitamin D கேப்சூலின் அளவு (strength / mg அல்லது IU) மருத்துவர் தெளிவுபடுத்தவில்லை.",
+            "Vitamin D கேப்சூலை எப்போது (காலை அல்லது இரவு, சாப்பிட்ட முன்/பிறகு) எடுத்துக்கொள்ள வேண்டும் என்பது மருத்துவர் தெளிவுபடுத்தவில்லை.",
+            "Vitamin D கேப்சூலை எவ்வளவு காலம் தொடர்ந்து எடுத்துக்கொள்ள வேண்டும் என்பது மருத்துவர் தெளிவுபடுத்தவில்லை."
+          ]
+        },
+        "reviewed_summary": null,
+        "reviewed_by": "dr.synthetic",
+        "reviewed_at": "2026-12-22T20:25:04.531974+00:00",
+        "review_decision": "approved",
+        "review_notes": "Step C test run.",
+        "source_record_hash": "51cfa6fbc1a4b5d2447d53b8fca9e0ff529cae8b83e54686c95e5559af61d31d",
+        "idempotency_key": null,
+        "agent_version": "1.0.0",
+        "prompt_version": "1.0.0",
+        "created_at": "2026-12-22T20:25:04.523337+00:00",
+        "updated_at": "2026-12-22T20:25:04.531974+00:00",
+        "summary_content": {
+          "overview": "உங்கள் வருகையின்போது காய்ச்சல், உடல் வலி, தலைவலி மற்றும் சாப்பிட சிரமம் ஆகிய அறிகுறிகளுக்கு மருத்துவர் மருந்துகள் பரிந்துரைத்தார். மொத்தம் மூன்று மருந்துகள் — Paracetamol, Metformin மற்றும் Vitamin D — பரிந்துரைக்கப்பட்டுள்ளன. ஒரு வாரத்திற்குப் பிறகு மறுபரிசீலனைக்கு வர வேண்டும் என்று மருத்துவர் கூறினார்.",
+          "symptoms_discussed": [
+            "காய்ச்சல் (Fever)",
+            "உடல் வலி (Body pain)",
+            "தலைவலி (Headache)",
+            "சாப்பிட சிரமம் (Difficulty eating)"
+          ],
+          "medications": [
+            {
+              "medication_name": "Paracetamol",
+              "strength": "650 mg",
+              "dose": "1 tablet",
+              "route": "வாய்வழி (oral)",
+              "frequency": "தினமும் இரண்டு முறை (காலை மற்றும் இரவு)",
+              "timing": "சாப்பிட்ட பிறகு",
+              "duration": "5 நாட்கள்",
+              "instructions": "காலையில் சாப்பிட்ட பிறகு 1 மாத்திரை மற்றும் இரவில் சாப்பிட்ட பிறகு 1 மாத்திரை — 5 நாட்கள் தொடர்ந்து எடுத்துக்கொள்ளவும்.",
+              "source_index": 0
+            },
+            {
+              "medication_name": "Metformin",
+              "strength": "500 mg",
+              "dose": "1 tablet",
+              "route": "வாய்வழி (oral)",
+              "frequency": "தினமும் ஒரு முறை (இரவு)",
+              "timing": "இரவு உணவுக்குப் பிறகு",
+              "duration": "மருத்துவர் குறிப்பிடவில்லை",
+              "instructions": "இரவு உணவு சாப்பிட்ட பிறகு 1 மாத்திரை எடுத்துக்கொள்ளவும். எவ்வளவு நாட்கள் தொடர வேண்டும் என்பது மருத்துவரால் தெளிவுபடுத்தப்படவில்லை — அடுத்த வருகையின்போது கேளுங்கள்.",
+              "source_index": 1
+            },
+            {
+              "medication_name": "Vitamin D",
+              "strength": "மருத்துவர் குறிப்பிடவில்லை",
+              "dose": "1 capsule",
+              "route": "வாய்வழி (oral)",
+              "frequency": "வாரத்தில் ஒரு முறை",
+              "timing": "மருத்துவர் குறிப்பிடவில்லை",
+              "duration": "மருத்துவர் குறிப்பிடவில்லை",
+              "instructions": "வாரத்துக்கு ஒரு முறை 1 கேப்சூல் எடுத்துக்கொள்ளவும். எப்போது (காலை/இரவு) மற்றும் எவ்வளவு நாட்கள் என்பது மருத்துவரால் தெளிவுபடுத்தப்படவில்லை — அடுத்த வருகையின்போது கேளுங்கள்.",
+              "source_index": 2
+            }
+          ],
+          "tests_ordered": [],
+          "self_care_instructions": [
+            "நிறைய தண்ணீர் குடியுங்கள்",
+            "போதிய ஓய்வு எடுத்துக்கொள்ளுங்கள்"
+          ],
+          "warnings_and_precautions": [
+            "மருத்துவர் இந்த வருகையின்போது சிறப்பு எச்சரிக்கைகள் அல்லது ஆபத்து அறிகுறிகள் குறித்து எதுவும் தெரிவிக்கவில்லை."
+          ],
+          "when_to_visit_again": "1 வாரத்திற்குப் பிறகு மருத்துவரிடம் மறுபரிசீலனைக்கு (follow-up) வர வேண்டும்.",
+          "unspecified_or_uncertain_info": [
+            "Metformin மாத்திரையை எவ்வளவு நாட்கள் தொடர்ந்து எடுத்துக்கொள்ள வேண்டும் என்பது மருத்துவர் தெளிவுபடுத்தவில்லை.",
+            "Vitamin D கேப்சூலின் அளவு (strength / mg அல்லது IU) மருத்துவர் தெளிவுபடுத்தவில்லை.",
+            "Vitamin D கேப்சூலை எப்போது (காலை அல்லது இரவு, சாப்பிட்ட முன்/பிறகு) எடுத்துக்கொள்ள வேண்டும் என்பது மருத்துவர் தெளிவுபடுத்தவில்லை.",
+            "Vitamin D கேப்சூலை எவ்வளவு காலம் தொடர்ந்து எடுத்துக்கொள்ள வேண்டும் என்பது மருத்துவர் தெளிவுபடுத்தவில்லை."
+          ],
+          "diagnosis_summary": "உங்கள் வருகையின்போது காய்ச்சல், உடல் வலி, தலைவலி மற்றும் சாப்பிட சிரமம் ஆகிய அறிகுறிகளுக்கு மருத்துவர் மருந்துகள் பரிந்துரைத்தார். மொத்தம் மூன்று மருந்துகள் — Paracetamol, Metformin மற்றும் Vitamin D — பரிந்துரைக்கப்பட்டுள்ளன. ஒரு வாரத்திற்குப் பிறகு மறுபரிசீலனைக்கு வர வேண்டும் என்று மருத்துவர் கூறினார்.",
+          "doctor_instructions": [
+            "நிறைய தண்ணீர் குடியுங்கள்",
+            "போதிய ஓய்வு எடுத்துக்கொள்ளுங்கள்"
+          ],
+          "symptoms_explained": [
+            "காய்ச்சல் (Fever)",
+            "உடல் வலி (Body pain)",
+            "தலைவலி (Headache)",
+            "சாப்பிட சிரமம் (Difficulty eating)"
+          ],
+          "precautions": [
+            "மருத்துவர் இந்த வருகையின்போது சிறப்பு எச்சரிக்கைகள் அல்லது ஆபத்து அறிகுறிகள் குறித்து எதுவும் தெரிவிக்கவில்லை."
+          ],
+          "follow_up": "1 வாரத்திற்குப் பிறகு மருத்துவரிடம் மறுபரிசீலனைக்கு (follow-up) வர வேண்டும்.",
+          "medications_list": [
+            {
+              "name": "Paracetamol",
+              "dosage": "650 mg",
+              "instructions": "காலையில் சாப்பிட்ட பிறகு 1 மாத்திரை மற்றும் இரவில் சாப்பிட்ட பிறகு 1 மாத்திரை — 5 நாட்கள் தொடர்ந்து எடுத்துக்கொள்ளவும்.",
+              "timing": "சாப்பிட்ட பிறகு"
+            },
+            {
+              "name": "Metformin",
+              "dosage": "500 mg",
+              "instructions": "இரவு உணவு சாப்பிட்ட பிறகு 1 மாத்திரை எடுத்துக்கொள்ளவும். எவ்வளவு நாட்கள் தொடர வேண்டும் என்பது மருத்துவரால் தெளிவுபடுத்தப்படவில்லை — அடுத்த வருகையின்போது கேளுங்கள்.",
+              "timing": "இரவு உணவுக்குப் பிறகு"
+            },
+            {
+              "name": "Vitamin D",
+              "dosage": "மருத்துவர் குறிப்பிடவில்லை",
+              "instructions": "வாரத்துக்கு ஒரு முறை 1 கேப்சூல் எடுத்துக்கொள்ளவும். எப்போது (காலை/இரவு) மற்றும் எவ்வளவு நாட்கள் என்பது மருத்துவரால் தெளிவுபடுத்தப்படவில்லை — அடுத்த வருகையின்போது கேளுங்கள்.",
+              "timing": "மருத்துவர் குறிப்பிடவில்லை"
+            }
+          ]
+        },
+        "doctor_reviewed": true
+      }
+    },
+    "patient_view": {
+      "http_status": 200,
+      "seconds": 0.017,
+      "response": {
+        "consultation_id": "3502582d-5b81-47ae-877f-c460a588fc54",
+        "consultation_date": "2026-12-22T20:23:21.188976+00:00",
+        "doctor_name": "Dr. Rajesh Sharma, MD",
+        "main_reason_for_visit": "Routine Health Review",
+        "reported_symptoms": [],
+        "history_of_present_illness": null,
+        "doctor_findings": "உங்கள் வருகையின்போது காய்ச்சல், உடல் வலி, தலைவலி மற்றும் சாப்பிட சிரமம் ஆகிய அறிகுறிகளுக்கு மருத்துவர் மருந்துகள் பரிந்துரைத்தார். மொத்தம் மூன்று மருந்துகள் — Paracetamol, Metformin மற்றும் Vitamin D — பரிந்துரைக்கப்பட்டுள்ளன. ஒரு வாரத்திற்குப் பிறகு மறுபரிசீலனைக்கு வர வேண்டும் என்று மருத்துவர் கூறினார்.",
+        "doctor_approved_diagnosis": "உங்கள் வருகையின்போது காய்ச்சல், உடல் வலி, தலைவலி மற்றும் சாப்பிட சிரமம் ஆகிய அறிகுறிகளுக்கு மருத்துவர் மருந்துகள் பரிந்துரைத்தார். மொத்தம் மூன்று மருந்துகள் — Paracetamol, Metformin மற்றும் Vitamin D — பரிந்துரைக்கப்பட்டுள்ளன. ஒரு வாரத்திற்குப் பிறகு மறுபரிசீலனைக்கு வர வேண்டும் என்று மருத்துவர் கூறினார்.",
+        "doctor_diagnosis": "உங்கள் வருகையின்போது காய்ச்சல், உடல் வலி, தலைவலி மற்றும் சாப்பிட சிரமம் ஆகிய அறிகுறிகளுக்கு மருத்துவர் மருந்துகள் பரிந்துரைத்தார். மொத்தம் மூன்று மருந்துகள் — Paracetamol, Metformin மற்றும் Vitamin D — பரிந்துரைக்கப்பட்டுள்ளன. ஒரு வாரத்திற்குப் பிறகு மறுபரிசீலனைக்கு வர வேண்டும் என்று மருத்துவர் கூறினார்.",
+        "diagnosis_summary": "உங்கள் வருகையின்போது காய்ச்சல், உடல் வலி, தலைவலி மற்றும் சாப்பிட சிரமம் ஆகிய அறிகுறிகளுக்கு மருத்துவர் மருந்துகள் பரிந்துரைத்தார். மொத்தம் மூன்று மருந்துகள் — Paracetamol, Metformin மற்றும் Vitamin D — பரிந்துரைக்கப்பட்டுள்ளன. ஒரு வாரத்திற்குப் பிறகு மறுபரிசீலனைக்கு வர வேண்டும் என்று மருத்துவர் கூறினார்.",
+        "overview": "உங்கள் வருகையின்போது காய்ச்சல், உடல் வலி, தலைவலி மற்றும் சாப்பிட சிரமம் ஆகிய அறிகுறிகளுக்கு மருத்துவர் மருந்துகள் பரிந்துரைத்தார். மொத்தம் மூன்று மருந்துகள் — Paracetamol, Metformin மற்றும் Vitamin D — பரிந்துரைக்கப்பட்டுள்ளன. ஒரு வாரத்திற்குப் பிறகு மறுபரிசீலனைக்கு வர வேண்டும் என்று மருத்துவர் கூறினார்.",
+        "doctor_recommendations": [],
+        "prescribed_medications": [
+          {
+            "medicine_name": "Paracetamol",
+            "name": null,
+            "strength": "650 mg",
+            "dose": "1 tablet",
+            "route": "oral",
+            "frequency": "twice daily",
+            "timing": "after food",
+            "duration": "5 days",
+            "instructions": "Take as directed by doctor.",
+            "source_consultation_id": "3502582d-5b81-47ae-877f-c460a588fc54",
+            "source_consultation_date": null,
+            "review_status": "APPROVED",
+            "approval_status": "approved"
+          },
+          {
+            "medicine_name": "Metformin",
+            "name": null,
+            "strength": "500 mg",
+            "dose": "1 tablet",
+            "route": "oral",
+            "frequency": "once daily",
+            "timing": "after dinner",
+            "duration": null,
+            "instructions": "Take as directed by doctor.",
+            "source_consultation_id": "3502582d-5b81-47ae-877f-c460a588fc54",
+            "source_consultation_date": null,
+            "review_status": "APPROVED",
+            "approval_status": "approved"
+          },
+          {
+            "medicine_name": "Vitamin D",
+            "name": null,
+            "strength": null,
+            "dose": "1 capsule",
+            "route": "oral",
+            "frequency": "once weekly",
+            "timing": "After food",
+            "duration": null,
+            "instructions": "Take as directed by doctor.",
+            "source_consultation_id": "3502582d-5b81-47ae-877f-c460a588fc54",
+            "source_consultation_date": null,
+            "review_status": "APPROVED",
+            "approval_status": "approved"
+          }
+        ],
+        "investigations_ordered": [],
+        "tests_ordered": [],
+        "self_care_instructions": [
+          "நிறைய தண்ணீர் குடியுங்கள்",
+          "போதிய ஓய்வு எடுத்துக்கொள்ளுங்கள்"
+        ],
+        "warnings_and_precautions": [
+          "மருத்துவர் இந்த வருகையின்போது சிறப்பு எச்சரிக்கைகள் அல்லது ஆபத்து அறிகுறிகள் குறித்து எதுவும் தெரிவிக்கவில்லை."
+        ],
+        "follow_up_instructions": "1 week. Come back for review",
+        "follow_up_date": null,
+        "outstanding_uncertainties": [],
+        "approval_status": "SUMMARY_APPROVED",
+        "summary_approved": true,
+        "reviewed_at": null,
+        "contextual_questions": [
+          "What does my diagnosis 'உங்கள் வருகையின்போது காய்ச்சல், உடல் வலி, தலைவலி மற்றும் சாப்பிட சிரமம் ஆகிய அறிகுறிகளுக்கு மருத்துவர் மருந்துகள் பரிந்துரைத்தார். மொத்தம் மூன்று மருந்துகள் — Paracetamol, Metformin மற்றும் Vitamin D — பரிந்துரைக்கப்பட்டுள்ளன. ஒரு வாரத்திற்குப் பிறகு மறுபரிசீலனைக்கு வர வேண்டும் என்று மருத்துவர் கூறினார்.' mean in simple words?",
+          "Why were these specific lab tests ordered?",
+          "Can you explain the timing and food instructions for my medications?",
+          "What should I do if I experience any of the warning symptoms?",
+          "What should I remember before my upcoming follow-up appointment?"
+        ]
+      }
+    },
+    "patient_medications": {
+      "http_status": 200,
+      "seconds": 0.005,
+      "response": {
+        "patient_id": "PT-SYN-TA-01",
+        "medications": [
+          {
+            "medicine_name": "Paracetamol",
+            "name": null,
+            "strength": "650 mg",
+            "dose": "1 tablet",
+            "route": "oral",
+            "frequency": "twice daily",
+            "timing": "after food",
+            "duration": "5 days",
+            "instructions": null,
+            "source_consultation_id": "3502582d-5b81-47ae-877f-c460a588fc54",
+            "source_consultation_date": null,
+            "review_status": "APPROVED",
+            "approval_status": "approved"
+          },
+          {
+            "medicine_name": "Metformin",
+            "name": null,
+            "strength": "500 mg",
+            "dose": "1 tablet",
+            "route": "oral",
+            "frequency": "once daily",
+            "timing": "after dinner",
+            "duration": null,
+            "instructions": null,
+            "source_consultation_id": "3502582d-5b81-47ae-877f-c460a588fc54",
+            "source_consultation_date": null,
+            "review_status": "APPROVED",
+            "approval_status": "approved"
+          },
+          {
+            "medicine_name": "Vitamin D",
+            "name": null,
+            "strength": null,
+            "dose": "1 capsule",
+            "route": "oral",
+            "frequency": "once weekly",
+            "timing": null,
+            "duration": null,
+            "instructions": null,
+            "source_consultation_id": "3502582d-5b81-47ae-877f-c460a588fc54",
+            "source_consultation_date": null,
+            "review_status": "APPROVED",
+            "approval_status": "approved"
+          }
+        ],
+        "total": 0
+      }
+    },
+    "patient_chat": {
+      "http_status": 200,
+      "seconds": 0.006,
+      "response": {
+        "session_id": "session-default",
+        "reply": "உங்கள் மருத்துவர் அங்கீகரித்த மருந்து வழிமுறைகள்:\n• **Paracetamol** (650 mg): take twice daily, after food.\n• **Metformin** (500 mg): take once daily, after dinner.\n• **Vitamin D** (1 capsule): take once weekly.\n\nஉங்கள் மருத்துவரின் ஆலோசனையின்றி மருந்தளவை மாற்ற வேண்டாம்.",
+        "context_topic": "general",
+        "context_used": {
+          "consultation_id": "3502582d-5b81-47ae-877f-c460a588fc54",
+          "diagnosis": null,
+          "context_type": "general"
+        },
+        "cited_sections": [
+          "Doctor-Approved Medications"
+        ],
+        "grounded_facts": [],
+        "citations": [],
+        "suggested_followups": [
+          "Explain my medication timing in detail.",
+          "What should I do if I miss a dose?",
+          "Explain my lab report values.",
+          "Explain my last visit in Tamil."
+        ],
+        "disclaimer": "PostVisit AI Assistant provides informational explanations of your doctor's documented instructions and lab results. It cannot provide an independent clinical diagnosis, alter medications, or replace the direct advice of your physician."
+      }
+    }
+  },
+  "auth_probe": {
+    "GET /api/v1/consultations without token": 401,
+    "GET /api/v1/patient/overview without token": 401
+  },
+  "consultation_id": "3502582d-5b81-47ae-877f-c460a588fc54",
+  "end_to_end_seconds": 103.4,
+  "finished_at": "2026-12-22T20:25:04.561346+00:00",
+  "http_calls": [
+    {
+      "name": "probe_list_no_token",
+      "method": "GET",
+      "url": "/api/v1/consultations",
+      "status": 401,
+      "seconds": 0.026
+    },
+    {
+      "name": "probe_patient_no_token",
+      "method": "GET",
+      "url": "/api/v1/patient/overview",
+      "status": 401,
+      "seconds": 0.12
+    },
+    {
+      "name": "upload",
+      "method": "POST",
+      "url": "/api/v1/consultations/process",
+      "status": 200,
+      "seconds": 0.038
+    },
+    {
+      "name": "get_consultation",
+      "method": "GET",
+      "url": "/api/v1/consultations/3502582d-5b81-47ae-877f-c460a588fc54",
+      "status": 200,
+      "seconds": 0.005
+    },
+    {
+      "name": "get_workflow",
+      "method": "GET",
+      "url": "/api/v1/consultations/3502582d-5b81-47ae-877f-c460a588fc54/workflow",
+      "status": 200,
+      "seconds": 0.006
+    },
+    {
+      "name": "doctor_signoff",
+      "method": "POST",
+      "url": "/api/v1/consultations/3502582d-5b81-47ae-877f-c460a588fc54/review",
+      "status": 200,
+      "seconds": 0.01
+    },
+    {
+      "name": "generate_summary",
+      "method": "POST",
+      "url": "/api/v1/consultations/3502582d-5b81-47ae-877f-c460a588fc54/summaries",
+      "status": 200,
+      "seconds": 65.688
+    },
+    {
+      "name": "summary_approve",
+      "method": "POST",
+      "url": "/api/v1/summaries/69fe1e36-ff91-450f-bf55-e9c56dfa1336/review",
+      "status": 200,
+      "seconds": 0.007
+    },
+    {
+      "name": "patient_last_visit",
+      "method": "GET",
+      "url": "/api/v1/patient/last-visit",
+      "status": 200,
+      "seconds": 0.017
+    },
+    {
+      "name": "patient_medications",
+      "method": "GET",
+      "url": "/api/v1/patient/medications",
+      "status": 200,
+      "seconds": 0.005
+    },
+    {
+      "name": "patient_chat",
+      "method": "POST",
+      "url": "/api/v1/patient/chat",
+      "status": 200,
+      "seconds": 0.006
+    }
+  ],
+  "failures": [],
+  "result": "PASS"
+}

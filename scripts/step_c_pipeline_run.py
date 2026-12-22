@@ -20,6 +20,7 @@ Writes reports/step_c/<label>.json. Every failed call is recorded, not raised.
 """
 
 import argparse
+import re
 import json
 import os
 import platform
@@ -100,7 +101,7 @@ def main():
     ap.add_argument("audio")
     ap.add_argument("--label", required=True)
     ap.add_argument("--patient-id", required=True)
-    ap.add_argument("--summary-language", default="en")
+    ap.add_argument("--language", default="ta", choices=["ta", "en"], help="Spoken language of the consultation")
     ap.add_argument("--timeout", type=int, default=1800)
     ap.add_argument("--in-memory", action="store_true",
                     help="Do not use Supabase; keep records in the in-process repositories")
@@ -145,7 +146,8 @@ def main():
         t_start = time.perf_counter()
         with open(audio, "rb") as f:
             sc, body, dt = run.call("upload", "POST", "/api/v1/consultations/process", headers=H_DR,
-                                    files={"file": (audio.name, f, "audio/wav")})
+                                    files={"file": (audio.name, f, "audio/wav")},
+                                    data={"language": args.language, "patient_id": args.patient_id})
         report["stages"]["upload"] = {"http_status": sc, "seconds": dt, "response": body}
         cid = body.get("consultation_id") if isinstance(body, dict) else None
         report["consultation_id"] = cid
@@ -191,23 +193,46 @@ def main():
             return finish(report, run, t_start, args.label)
 
         # --- 3. Doctor sign-off ---
-        # Upload never assigns a patient. The patient view matches on
-        # medical_record.patient.patient_id, so the doctor's corrected record is
-        # the only way to link this consultation to a patient.
+        # Does what a doctor does in the sign-off panel (RecordSignOff.tsx): for a
+        # misheard name, pick the suggested medicine; confirm every other flag.
+        # Automated here for the test run; every decision is written to the report.
         record = (report["stages"]["worker"].get("medical_record") or {})
         record = dict(record) if isinstance(record, dict) else {}
-        pat = dict(record.get("patient") or {}) if isinstance(record.get("patient"), dict) else {}
-        pat["patient_id"] = args.patient_id
-        record["patient"] = pat
+        meds = [dict(m) for m in record.get("medications") or []]
+        confirmed, decisions = [], []
+        for f in record.get("unsupported_items") or []:
+            idx = f.get("medication_index")
+            if f.get("check") == "spelling" and f.get("suggestions") and idx is not None and idx < len(meds):
+                new = f["suggestions"][0]
+                decisions.append({"flag": f["id"], "action": f"use suggestion {new}", "was": meds[idx].get("name")})
+                meds[idx]["name"] = new
+                confirmed.append(re.sub(r"[^a-z0-9]+", "-", new.lower()).strip("-") + ":name")
+            else:
+                decisions.append({"flag": f["id"], "action": "confirmed as correct"})
+                confirmed.append(f["id"])
+        record["medications"] = meds
         sc, body, dt = run.call("doctor_signoff", "POST", f"/api/v1/consultations/{cid}/review", headers=H_DR,
-                                json={"doctor_name": "Dr. Synthetic (Step C)", "decision": "amended",
-                                      "notes": "Step C test run. Only change: patient_id added to link the record.",
-                                      "corrected_medical_record": record})
-        report["stages"]["doctor_signoff"] = {"http_status": sc, "seconds": dt, "response": body}
+                                expect=(200, 409),
+                                json={"decision": "amended" if decisions else "approved",
+                                      "notes": "Step C test run (automated sign-off).",
+                                      "corrected_medical_record": record,
+                                      "confirmed_unsupported_item_ids": confirmed})
+        if sc == 409 and isinstance(body, dict):
+            # Flags the server found on the corrected record (e.g. strength of a renamed
+            # medicine): confirm them once, as the panel shows them after a 409.
+            more = [f["id"] for f in (body.get("error") or {}).get("unsupported_items") or []]
+            decisions += [{"flag": i, "action": "confirmed after 409"} for i in more]
+            sc, body, dt = run.call("doctor_signoff_retry", "POST", f"/api/v1/consultations/{cid}/review",
+                                    headers=H_DR, json={"decision": "amended",
+                                                        "notes": "Step C test run (automated sign-off).",
+                                                        "corrected_medical_record": record,
+                                                        "confirmed_unsupported_item_ids": confirmed + more})
+        report["stages"]["doctor_signoff"] = {"http_status": sc, "seconds": dt, "response": body,
+                                              "flag_decisions": decisions}
 
         # --- 4. Patient summary (LLM). The API refuses this until the record is doctor-approved. ---
         sc, summ, dt = run.call("generate_summary", "POST", f"/api/v1/consultations/{cid}/summaries",
-                                headers=H_DR, json={"target_language": args.summary_language})
+                                headers=H_DR, json={})  # defaults to the consultation's language
         report["stages"]["summary"] = {"http_status": sc, "seconds": dt, "response": summ}
         summary_id = None
         if isinstance(summ, dict):
@@ -226,6 +251,12 @@ def main():
         sc, body, dt = run.call("patient_last_visit", "GET", "/api/v1/patient/last-visit",
                                 headers=H_PT, params={"consultation_id": cid})
         report["stages"]["patient_view"] = {"http_status": sc, "seconds": dt, "response": body}
+        sc, body, dt = run.call("patient_medications", "GET", "/api/v1/patient/medications", headers=H_PT)
+        report["stages"]["patient_medications"] = {"http_status": sc, "seconds": dt, "response": body}
+        sc, body, dt = run.call("patient_chat", "POST", "/api/v1/patient/chat", headers=H_PT,
+                                json={"message": "What medicines were prescribed?", "consultation_id": cid,
+                                      "language": args.language})
+        report["stages"]["patient_chat"] = {"http_status": sc, "seconds": dt, "response": body}
 
         return finish(report, run, t_start, args.label)
 

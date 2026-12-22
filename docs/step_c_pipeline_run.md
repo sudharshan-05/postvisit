@@ -65,17 +65,17 @@ after a restart, loading the ASR model fetched 404 files from Hugging Face and t
 
 | # | Failure | Where | Status |
 |---|---|---|---|
-| 1 | Supabase host in `.env` does not resolve (NXDOMAIN); the project appears deleted. Upload returns HTTP 500 because the media upload is fatal, while other writes fall back to memory silently. The workflow repository still logs "Supabase connected". | `api/repositories/consultation_repository.py:157`, `api/repositories/workflow_repository.py` | **Open.** Needs a new Supabase project (Step E). Report: `reports/step_c/ta_synthetic_01_supabase_attempt.json` |
+| 1 | Supabase host in `.env` does not resolve (NXDOMAIN); the project appears deleted. Upload returns HTTP 500 because the media upload is fatal, while other writes fall back to memory silently. The workflow repository still logs "Supabase connected". | `api/repositories/consultation_repository.py:157`, `api/repositories/workflow_repository.py` | **Partly fixed** (1fb9309): production refuses to start if storage is unreachable. New project created and reachable; migration 007 and the JWT secret still to do. |
 | 2 | Every real upload crashed in the worker: `AudioQualityGuardrail.validate` ran `np.all(np.isfinite(...))` on the `torch.Tensor` that `load_and_normalize_audio` returns, and raised `TypeError`. Tests never passed a tensor. | `src/guardrails/audio_guardrail.py:48` | **Fixed**: convert tensors to numpy. 2 tests added. |
-| 3 | When the worker crashes, the consultation and workflow run stay `queued` / `processing_audio` forever. The exception is only logged. | `src/workflow/worker.py:91-95` | **Open** (Step G, worker crash recovery) |
-| 4 | Every approved consultation returned HTTP 404 to the patient. The extractor stores `follow_up` as `{time, instructions}`, the patient response model expects a string, and the validation error is reported as `NOT_FOUND`. Tests seeded a hand-written record with a string. | `src/services/patient_service.py` (5 places), `api/routes/patient.py:147` | **Fixed**: one `_follow_up_text()` helper. Regression test added. The error-to-404 mapping is still open. |
-| 5 | Per-stage timings were not available: the orchestrator never marks steps `running`, so `started_at` is always null, and the API response dropped `created_at`. | `src/workflow/orchestrator.py`, `api/schemas/workflow.py` | **Fixed** for measurement: `created_at` exposed on workflow steps. Steps are still never marked `running`. |
-| 6 | **No authentication on `/api/v1/consultations/*`.** `GET /api/v1/consultations` with no token returns 200, and so do upload, read, transcript edit and doctor sign-off. The sign-off takes `doctor_name` from the request body, so anyone can sign off as any doctor. (Patient routes correctly return 401.) | `api/routes/consultations.py:38-41, 320-334` | **Open, high priority.** Not changed here. |
-| 7 | No English ASR. The upload route accepts no language, the consultation path hard-codes `ta`, and IndicConformer does not support English. | `api/routes/consultations.py:78`, `api/services/consultation_service.py:82`, `api/services/pipeline_service.py:96` | **Open** |
-| 8 | LLM invented a medication (Cefuroxime) from garbled ASR, and nothing in the review step flags medications whose evidence is not in the transcript. | extraction + review | **Open.** Measured in Step D |
-| 9 | An uploaded consultation is never linked to a patient. The patient view only finds it through `medical_record.patient.patient_id`, which the run set in the doctor's amended record. | `api/services/consultation_service.py:77`, `src/services/patient_service.py:1479` | **Open** |
+| 3 | When the worker crashes, the consultation and workflow run stay `queued` / `processing_audio` forever. The exception is only logged. | `src/workflow/worker.py:91-95` | **Fixed** (1d53114, worker marks failed; and steps-running recovery fix) |
+| 4 | Every approved consultation returned HTTP 404 to the patient. The extractor stores `follow_up` as `{time, instructions}`, the patient response model expects a string, and the validation error is reported as `NOT_FOUND`. Tests seeded a hand-written record with a string. | `src/services/patient_service.py` (5 places), `api/routes/patient.py:147` | **Fixed**: one `_follow_up_text()` helper. Error mapping fixed in 2c81a8b (500, not 404). |
+| 5 | Per-stage timings were not available: the orchestrator never marks steps `running`, so `started_at` is always null, and the API response dropped `created_at`. | `src/workflow/orchestrator.py`, `api/schemas/workflow.py` | **Fixed**: steps are recorded as `running` with `started_at`; crash recovery now recovers every interrupted run. |
+| 6 | **No authentication on `/api/v1/consultations/*`.** `GET /api/v1/consultations` with no token returns 200, and so do upload, read, transcript edit and doctor sign-off. The sign-off takes `doctor_name` from the request body, so anyone can sign off as any doctor. (Patient routes correctly return 401.) | `api/routes/consultations.py:38-41, 320-334` | **Fixed** (36569ad): every route needs a token; sign-off uses the verified doctor identity. |
+| 7 | No English ASR. The upload route accepts no language, the consultation path hard-codes `ta`, and IndicConformer does not support English. | `api/routes/consultations.py:78`, `api/services/consultation_service.py:82`, `api/services/pipeline_service.py:96` | **Fixed** (292be50, 272a41e): upload takes `language`; English uses faster-whisper large-v3-turbo in one pass. |
+| 8 | LLM invented a medication (Cefuroxime) from garbled ASR, and nothing in the review step flags medications whose evidence is not in the transcript. | extraction + review | **Fixed** (f60f6b7, 5312e95): grounding and spelling checks block sign-off until the doctor resolves each flag. |
+| 9 | An uploaded consultation is never linked to a patient. The patient view only finds it through `medical_record.patient.patient_id`, which the run set in the doctor's amended record. | `api/services/consultation_service.py:77`, `src/services/patient_service.py:1479` | **Fixed** (292be50): upload takes `patient_id`. |
 | 10 | The API requires doctor sign-off before a patient summary can be made. The plan's step order listed summary before sign-off; the script follows the API. | `src/services/summary_service.py` | By design. Plan wording only. |
-| 11 | Local `.env` sets `APP_ENV=test`, which turns on header-based login. Fine for tests, dangerous if this file is ever used on a server. | `.env` (not committed) | **Open**: note for deployment |
+| 11 | Local `.env` sets `APP_ENV=test`, which turns on header-based login. Fine for tests, dangerous if this file is ever used on a server. | `.env` (not committed) | **Mitigated** (3c8f1a9): test identities accepted only from this machine; real login still to build. |
 
 ## Still unproven
 
@@ -100,5 +100,34 @@ Two more findings from this:
 
 | # | Failure | Where | Status |
 |---|---|---|---|
-| 12 | The unit suite calls the live LLM, so it uses up the daily quota and fails when the quota runs out. | `tests/test_extraction.py` | **Open**: mock the LLM in unit tests (Step G) |
-| 13 | When the LLM call fails (here, HTTP 429), extraction silently switches to a rule-based fallback. The record does not say which path produced it, so a doctor cannot tell. | `src/medical_extractor.py:345-347` | **Open** |
+| 12 | The unit suite calls the live LLM, so it uses up the daily quota and fails when the quota runs out. | `tests/test_extraction.py` | **Fixed**: live-LLM tests run only with `RUN_LIVE_LLM=1`. |
+| 13 | When the LLM call fails (here, HTTP 429), extraction silently switches to a rule-based fallback. The record does not say which path produced it, so a doctor cannot tell. | `src/medical_extractor.py:345-347` | **Fixed** (63eafc1, e7df14e): NVIDIA fallback provider; `extraction_provenance` on every record; the rule-based fallback no longer pastes a canned prescription. |
+
+## Rerun after the fixes (23 Dec 2026)
+
+Same synthetic audio, same laptop (i5-13420H, CPU only), records in memory (the new
+Supabase project still needs migration 007). The script now sends `language` and
+`patient_id` at upload, signs off the way a doctor does in the sign-off panel (picks
+the suggested name for a misheard medicine, confirms other flags; every decision is
+written to the report), and also checks the patient medication list and chat.
+Reports: `reports/step_c/en_synthetic_02.json`, `reports/step_c/ta_synthetic_02.json`.
+
+| | English (62.5 s audio) | Tamil (34.5 s audio) |
+|---|---|---|
+| Result | PASS, 0 failed calls | PASS, 0 failed calls |
+| TRANSCRIBING | 45.1 s (Whisper, one pass) | 32.3 s (IndicConformer) |
+| EXTRACTING_MEDICAL_DATA | 1.8 s (Groq) | 2.5 s (Groq) |
+| Patient summary | 8.1 s (Groq) | 65.7 s: Groq per-minute limit (HTTP 429, 3 tries), answered by NVIDIA |
+| End to end | 49.9 s | 103.4 s |
+
+- **English:** Paracetamol 650 mg three times a day for 5 days, correct. Cetirizine was
+  transcribed "KeteriZen"; the spelling check blocked sign-off and suggested Cetirizine;
+  after the pick, the patient sees Cetirizine 10 mg once a day. In the run before, Whisper
+  wrote "Keterize", which the first version of the check let through as a note: unknown
+  names now always block sign-off.
+- **Tamil:** all three medicines with every detail correct; summary written in Tamil.
+- The invented "Cefuroxime" of the first run (failure 8) cannot reach the patient now:
+  English goes through Whisper, and any medicine not grounded in the transcript blocks
+  sign-off.
+- Single runs, not percentiles; the Tamil end-to-end time is dominated by the LLM
+  fallback wait.
