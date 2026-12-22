@@ -510,3 +510,26 @@ def test_16_patient_voice_transcription_and_draft_status():
     assert data["review_status"] == "patient_draft"
     assert data["transcript_text"] is not None
     assert "not an official clinical consultation" in data["disclaimer"].lower()
+
+
+# -----------------------------------------------------------------------------
+# Extractor-shaped follow_up ({"time", "instructions"}) must reach the patient view.
+# Found in the Step C real pipeline run: the dict failed response validation and
+# the patient got HTTP 404 for an approved consultation.
+# -----------------------------------------------------------------------------
+def test_last_visit_summary_with_extractor_follow_up_dict(setup_test_patient_portal):
+    cid = setup_test_patient_portal
+    rec = get_consultation_repository()._in_memory_db[cid]["medical_record"]
+    rec["follow_up"] = {"time": "1 week", "instructions": "Come back for review"}
+
+    resp = client.get(
+        "/api/v1/patient/last-visit",
+        headers={"X-User-Role": "patient", "X-User-Id": "PT-89241"},
+        params={"consultation_id": cid},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["follow_up_instructions"] == "1 week. Come back for review"
+
+    overview = client.get("/api/v1/patient/overview",
+                          headers={"X-User-Role": "patient", "X-User-Id": "PT-89241"})
+    assert overview.status_code == 200, overview.text

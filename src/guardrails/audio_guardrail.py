@@ -35,8 +35,13 @@ class AudioQualityGuardrail:
         sample_rate: int
     ) -> GuardrailResult:
         """
-        Validates decoded audio waveform.
+        Validates decoded audio waveform (numpy array or torch tensor).
         """
+        # load_and_normalize_audio returns a torch.Tensor. numpy reductions such as
+        # np.all() fail on tensors, so convert once here.
+        if waveform is not None and hasattr(waveform, "detach"):
+            waveform = waveform.detach().cpu().numpy()
+
         if waveform is None or waveform.size == 0:
             return GuardrailResult(
                 passed=False,

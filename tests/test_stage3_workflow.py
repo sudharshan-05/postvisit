@@ -509,3 +509,22 @@ def test_doctor_review_and_mcp_tool_execution():
     # Verify workflow transitioned to COMPLETED
     updated_run = wf_repo.get_workflow_run(run["id"])
     assert updated_run["status"] == "COMPLETED"
+
+
+# -----------------------------------------------------------------------------
+# Audio guardrail receives the torch.Tensor that load_and_normalize_audio returns
+# (found in the Step C real pipeline run: np.all() on a tensor raised TypeError)
+# -----------------------------------------------------------------------------
+def test_audio_guardrail_accepts_torch_tensor():
+    import torch
+    wav = 0.1 * torch.sin(torch.linspace(0, 2000, 16000)).unsqueeze(0)
+    res = AudioQualityGuardrail().validate(wav, 16000)
+    assert res.passed and res.action == "CONTINUE"
+
+
+def test_audio_guardrail_flags_silent_and_nan_torch_tensor():
+    import torch
+    assert AudioQualityGuardrail().validate(torch.zeros(1, 16000), 16000).error_code == "AUDIO_SILENT"
+    bad = torch.zeros(1, 16000)
+    bad[0, 5] = float("nan")
+    assert AudioQualityGuardrail().validate(bad, 16000).error_code == "AUDIO_CORRUPTED_VALUES"

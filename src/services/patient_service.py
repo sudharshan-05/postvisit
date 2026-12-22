@@ -58,6 +58,19 @@ DEFAULT_EMERGENCY_ADVISORY = (
     "Please do NOT rely on an AI assistant. Call emergency services immediately (108 or 112 in India) or proceed to the nearest hospital casualty/emergency department right away."
 )
 
+def _follow_up_text(med_rec: Dict[str, Any]) -> Optional[str]:
+    """
+    Returns the record's follow-up as display text.
+    The extractor stores follow_up as {"time": ..., "instructions": ...}; older
+    records and doctor edits may store a plain string.
+    """
+    fu = med_rec.get("follow_up") or med_rec.get("follow_up_instructions")
+    if isinstance(fu, dict):
+        parts = [str(fu[k]).strip() for k in ("time", "instructions") if fu.get(k)]
+        return ". ".join(parts) or None
+    return str(fu) if fu else None
+
+
 GENERAL_CLINICAL_DISCLAIMER = (
     "PostVisit AI Assistant provides informational explanations of your doctor's documented instructions and lab results. "
     "It cannot provide an independent clinical diagnosis, alter medications, or replace the direct advice of your physician."
@@ -206,7 +219,7 @@ class PatientService:
                     )
 
             # Check explicit follow up
-            follow_up_instructions = med_record.get("follow_up") or med_record.get("follow_up_instructions")
+            follow_up_instructions = _follow_up_text(med_record)
             follow_up_date = med_record.get("follow_up_date")
 
         # Documented symptoms from latest consultations
@@ -476,7 +489,7 @@ class PatientService:
         if isinstance(warnings, str):
             warnings = [warnings]
         # 13. Follow-up instructions
-        follow_up = med_rec.get("follow_up") or med_rec.get("follow_up_instructions")
+        follow_up = _follow_up_text(med_rec)
         follow_up_date = med_rec.get("follow_up_date")
         # 14. Outstanding uncertainties
         uncertainties = med_rec.get("uncertainties") or med_rec.get("items_for_review") or []
@@ -579,7 +592,7 @@ class PatientService:
                     approved_summary_available=has_approved,
                     summary_available=has_approved,
                     linked_lab_reports_count=len(labs),
-                    follow_up_instructions=med_rec.get("follow_up")
+                    follow_up_instructions=_follow_up_text(med_rec)
                 )
             )
 
@@ -754,7 +767,7 @@ class PatientService:
 
         # 6. Follow-up
         if med_rec.get("follow_up") or med_rec.get("follow_up_date"):
-            fu_text = f"Follow-up scheduled on: {med_rec.get('follow_up_date', 'As advised')}. {med_rec.get('follow_up', '')}".strip()
+            fu_text = f"Follow-up scheduled on: {med_rec.get('follow_up_date', 'As advised')}. {_follow_up_text(med_rec) or ''}".strip()
             key = "follow_up_appointment"
             tr = tracked_map.get(key, {})
             plan_items.append(
@@ -1206,8 +1219,7 @@ class PatientService:
         elif is_followup_query:
             cited_sections.append("Documented Follow-up Timeline")
             follow_up_val = (
-                med_rec.get("follow_up")
-                or med_rec.get("follow_up_instructions")
+                _follow_up_text(med_rec)
                 or gen_sum.get("when_to_visit_again")
                 or gen_sum.get("follow_up")
             )

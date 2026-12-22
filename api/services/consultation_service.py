@@ -347,6 +347,7 @@ class ConsultationService:
                 step_type=s["step_type"],
                 status=s["status"],
                 attempt=s.get("attempt", 1),
+                created_at=s.get("created_at"),
                 started_at=s.get("started_at"),
                 completed_at=s.get("completed_at"),
                 error=s.get("error"),

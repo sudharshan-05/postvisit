@@ -1,0 +1,248 @@
+"""
+Step C: one real end-to-end run of the PostVisit API on a single recording.
+
+upload -> (worker) audio/ASR/diarization/extraction -> doctor sign-off
+       -> patient summary -> summary approval -> patient view
+
+Nothing is mocked. The FastAPI app runs in-process (Starlette TestClient, with
+its lifespan, so the real background worker runs). ASR is the local
+IndicConformer model, extraction and summary use the LLM in .env, and records
+go to whatever Supabase project .env points at.
+
+APP_ENV is forced to "production" so real JWT verification is used. Tokens are
+minted locally and signed with SUPABASE_JWT_SECRET for two synthetic identities.
+
+Usage:
+    python scripts/step_c_pipeline_run.py <audio> --label ta_synthetic_01 \
+        --patient-id PT-SYN-TA-01 [--language ta]
+
+Writes reports/step_c/<label>.json. Every failed call is recorded, not raised.
+"""
+
+import argparse
+import json
+import os
+import platform
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+os.environ["APP_ENV"] = "production"  # before any api import; load_dotenv does not override
+IN_MEMORY = "--in-memory" in sys.argv
+if IN_MEMORY:
+    # Same mechanism as tests/conftest.py: blank values win over .env, so the
+    # repositories use their in-memory fallback. ASR and LLM stay real.
+    os.environ["SUPABASE_URL"] = ""
+    os.environ["SUPABASE_SERVICE_ROLE_KEY"] = ""
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from api.auth import create_test_jwt  # noqa: E402  (signs with SUPABASE_JWT_SECRET when set)
+from api.main import app  # noqa: E402
+
+TERMINAL = {"pending_doctor_review", "completed", "failed", "needs_review"}
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def parse_ts(s):
+    if not s:
+        return None
+    return datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+
+class Run:
+    def __init__(self, client: TestClient):
+        self.client = client
+        self.calls = []
+        self.failures = []
+
+    def call(self, name, method, url, expect=(200,), **kw):
+        t0 = time.perf_counter()
+        r = self.client.request(method, url, **kw)
+        dt = round(time.perf_counter() - t0, 3)
+        try:
+            body = r.json()
+        except ValueError:
+            body = r.text[:2000]
+        entry = {"name": name, "method": method, "url": url, "status": r.status_code, "seconds": dt}
+        self.calls.append(entry)
+        if r.status_code not in expect:
+            self.failures.append({"stage": name, "status": r.status_code, "body": body})
+        return r.status_code, body, dt
+
+
+def step_durations(history):
+    out = []
+    for s in (history or {}).get("steps", []):
+        # The orchestrator never marks steps "running", so started_at stays null.
+        # Steps are created when they start, so created_at is the start time.
+        a = parse_ts(s.get("started_at") or s.get("created_at"))
+        b = parse_ts(s.get("completed_at"))
+        out.append({
+            "step": s.get("step_name"),
+            "status": s.get("status"),
+            "attempt": s.get("attempt"),
+            "seconds": round((b - a).total_seconds(), 3) if a and b else None,
+            "error": s.get("error"),
+        })
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("audio")
+    ap.add_argument("--label", required=True)
+    ap.add_argument("--patient-id", required=True)
+    ap.add_argument("--summary-language", default="en")
+    ap.add_argument("--timeout", type=int, default=1800)
+    ap.add_argument("--in-memory", action="store_true",
+                    help="Do not use Supabase; keep records in the in-process repositories")
+    args = ap.parse_args()
+
+    audio = Path(args.audio)
+    if not os.getenv("SUPABASE_JWT_SECRET"):
+        sys.exit("SUPABASE_JWT_SECRET is not set; production auth would reject every call.")
+
+    doctor_tok = create_test_jwt(role="doctor", user_id="DR-SYN-01", email="dr.synthetic@postvisit.invalid")
+    patient_tok = create_test_jwt(role="patient", user_id=args.patient_id, email="pt.synthetic@postvisit.invalid")
+    H_DR = {"Authorization": f"Bearer {doctor_tok}"}
+    H_PT = {"Authorization": f"Bearer {patient_tok}"}
+
+    report = {
+        "label": args.label,
+        "audio_file": audio.name,
+        "data_provenance": "synthetic or consented (stated by repo owner); not real patient data",
+        "started_at": now(),
+        "app_env": os.environ["APP_ENV"],
+        "storage_mode": "in-memory" if IN_MEMORY else "supabase (.env)",
+        "supabase_connected": None,
+        "llm_model": os.getenv("LLM_MODEL"),
+        "hardware": {"machine": platform.machine(), "processor": platform.processor(),
+                     "os": platform.platform(), "torch_device": "cpu"},
+        "stages": {},
+        "auth_probe": {},
+    }
+
+    with TestClient(app) as client:
+        run = Run(client)
+        from api.repositories.consultation_repository import get_consultation_repository
+        report["supabase_connected"] = bool(get_consultation_repository().is_connected)
+
+        # --- Auth probe: does the consultations API accept calls with no token? ---
+        sc, _, _ = run.call("probe_list_no_token", "GET", "/api/v1/consultations", expect=(200, 401, 403))
+        sc2, _, _ = run.call("probe_patient_no_token", "GET", "/api/v1/patient/overview", expect=(200, 401, 403))
+        report["auth_probe"] = {"GET /api/v1/consultations without token": sc,
+                                "GET /api/v1/patient/overview without token": sc2}
+
+        # --- 1. Upload ---
+        t_start = time.perf_counter()
+        with open(audio, "rb") as f:
+            sc, body, dt = run.call("upload", "POST", "/api/v1/consultations/process", headers=H_DR,
+                                    files={"file": (audio.name, f, "audio/wav")})
+        report["stages"]["upload"] = {"http_status": sc, "seconds": dt, "response": body}
+        cid = body.get("consultation_id") if isinstance(body, dict) else None
+        report["consultation_id"] = cid
+        if not cid:
+            return finish(report, run, t_start, args.label)
+
+        # --- 2. Wait for the worker ---
+        # The worker logs an unhandled exception but never marks the consultation
+        # failed (src/workflow/worker.py _job_wrapper), so watch its log too.
+        import logging
+
+        class _CrashWatch(logging.Handler):
+            errors = []
+
+            def emit(self, rec):
+                if rec.levelno >= logging.ERROR and cid in rec.getMessage():
+                    self.errors.append(rec.getMessage()[:1000])
+
+        watch = _CrashWatch()
+        logging.getLogger("postvisit.worker").addHandler(watch)
+        t0 = time.perf_counter()
+        status = None
+        while time.perf_counter() - t0 < args.timeout and not watch.errors:
+            r = client.get(f"/api/v1/consultations/{cid}", headers=H_DR)
+            status = r.json().get("status") if r.status_code == 200 else f"http_{r.status_code}"
+            if status in TERMINAL:
+                break
+            time.sleep(3)
+        wait_s = round(time.perf_counter() - t0, 2)
+        _, cons, _ = run.call("get_consultation", "GET", f"/api/v1/consultations/{cid}", headers=H_DR)
+        _, hist, _ = run.call("get_workflow", "GET", f"/api/v1/consultations/{cid}/workflow", headers=H_DR)
+        report["stages"]["worker"] = {"final_status": status, "wall_seconds": wait_s,
+                                      "steps": step_durations(hist), "worker_crash": watch.errors}
+        if isinstance(cons, dict):
+            report["stages"]["worker"]["transcript"] = cons.get("transcript")
+            report["stages"]["worker"]["medical_record"] = cons.get("medical_record")
+            report["stages"]["worker"]["validation"] = cons.get("validation")
+            report["stages"]["worker"]["error"] = cons.get("error")
+            report["stages"]["worker"]["input"] = cons.get("input")
+        if status != "pending_doctor_review":
+            run.failures.append({"stage": "worker", "status": status,
+                                 "body": "workflow did not reach pending_doctor_review"})
+            return finish(report, run, t_start, args.label)
+
+        # --- 3. Doctor sign-off ---
+        # Upload never assigns a patient. The patient view matches on
+        # medical_record.patient.patient_id, so the doctor's corrected record is
+        # the only way to link this consultation to a patient.
+        record = (report["stages"]["worker"].get("medical_record") or {})
+        record = dict(record) if isinstance(record, dict) else {}
+        pat = dict(record.get("patient") or {}) if isinstance(record.get("patient"), dict) else {}
+        pat["patient_id"] = args.patient_id
+        record["patient"] = pat
+        sc, body, dt = run.call("doctor_signoff", "POST", f"/api/v1/consultations/{cid}/review", headers=H_DR,
+                                json={"doctor_name": "Dr. Synthetic (Step C)", "decision": "amended",
+                                      "notes": "Step C test run. Only change: patient_id added to link the record.",
+                                      "corrected_medical_record": record})
+        report["stages"]["doctor_signoff"] = {"http_status": sc, "seconds": dt, "response": body}
+
+        # --- 4. Patient summary (LLM). The API refuses this until the record is doctor-approved. ---
+        sc, summ, dt = run.call("generate_summary", "POST", f"/api/v1/consultations/{cid}/summaries",
+                                headers=H_DR, json={"target_language": args.summary_language})
+        report["stages"]["summary"] = {"http_status": sc, "seconds": dt, "response": summ}
+        summary_id = None
+        if isinstance(summ, dict):
+            summary_id = summ.get("summary_id") or summ.get("id")
+
+        # --- 5. Summary approval ---
+        if summary_id:
+            sc, body, dt = run.call("summary_approve", "POST", f"/api/v1/summaries/{summary_id}/review",
+                                    headers=H_DR, json={"doctor_name": "Dr. Synthetic (Step C)",
+                                                        "decision": "approved", "notes": "Step C test run."})
+            report["stages"]["summary_approval"] = {"http_status": sc, "seconds": dt, "response": body}
+        else:
+            run.failures.append({"stage": "summary_approval", "status": None, "body": "no summary_id returned"})
+
+        # --- 6. Patient view ---
+        sc, body, dt = run.call("patient_last_visit", "GET", "/api/v1/patient/last-visit",
+                                headers=H_PT, params={"consultation_id": cid})
+        report["stages"]["patient_view"] = {"http_status": sc, "seconds": dt, "response": body}
+
+        return finish(report, run, t_start, args.label)
+
+
+def finish(report, run, t_start, label):
+    report["end_to_end_seconds"] = round(time.perf_counter() - t_start, 2)
+    report["finished_at"] = now()
+    report["http_calls"] = run.calls
+    report["failures"] = run.failures
+    report["result"] = "PASS" if not run.failures else "FAIL"
+    out = ROOT / "reports" / "step_c" / f"{label}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(report, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    sys.stdout.reconfigure(encoding="utf-8")
+    print(f"{label}: {report['result']}  e2e={report['end_to_end_seconds']}s  failures={len(run.failures)}  -> {out}")
+    for f in run.failures:
+        print("  FAIL", f["stage"], f["status"], str(f["body"])[:300])
+
+
+if __name__ == "__main__":
+    main()

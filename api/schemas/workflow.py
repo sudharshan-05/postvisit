@@ -27,6 +27,8 @@ class WorkflowStepItem(BaseModel):
     step_type: str
     status: str
     attempt: int = 1
+    # Steps are created when they start; the orchestrator never sets started_at.
+    created_at: Optional[str] = None
     started_at: Optional[str] = None
     completed_at: Optional[str] = None
     error: Optional[str] = None

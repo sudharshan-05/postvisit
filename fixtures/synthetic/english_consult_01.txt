@@ -1,0 +1,11 @@
+DOCTOR: Good morning. What brings you in today?
+PATIENT: Doctor, I have had a fever for three days, and body pain, mostly at night.
+DOCTOR: Any cough or difficulty breathing?
+PATIENT: A mild dry cough. No breathing problem.
+DOCTOR: Your temperature is one hundred and one degrees. Take paracetamol 650 milligrams three times a day after food, for five days.
+PATIENT: Okay. Should I take anything for the cough?
+DOCTOR: Yes, take cetirizine 10 milligrams once a day at night, for five days. Drink plenty of water.
+PATIENT: Do I need any tests?
+DOCTOR: Get a complete blood count test done tomorrow. If you have chest pain or breathing difficulty, go to the hospital immediately.
+PATIENT: Thank you, doctor.
+DOCTOR: Come back for a follow-up after one week.
