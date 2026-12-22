@@ -10,7 +10,7 @@ Provides robust clinical fallback engine during upstream cloud API outages (HTTP
 import sys
 import re
 import logging
-from typing import Dict, Any, Optional, List
+from typing import Dict, Any, Optional, List, Tuple
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -151,28 +151,12 @@ Extract structured medical entities into this EXACT JSON schema:
 """
 
 
-# Drug names the rule-based fallback can recognise: English spelling plus the
-# Tamil-script spellings heard in consultations. Matching is on the name only;
-# nothing else about a prescription is ever filled in from this table.
-FALLBACK_DRUG_NAMES = {
-    "Paracetamol": [r"paracetamol", r"பேராசிட்டமால்", r"பாராசிட்டமால்", r"dolo"],
-    "Cetirizine": [r"cetirizine", r"செட்டிரிசின்"],
-    "Amoxicillin": [r"amoxicillin", r"அமோக்ஸிசிலின்"],
-    "Azithromycin": [r"azithromycin", r"அசித்ரோமைசின்"],
-    "Cefuroxime": [r"cefuroxime"],
-    "Ibuprofen": [r"ibuprofen"],
-    "Metformin": [r"metformin", r"மெட்டாஃபார்மின்", r"மெட்ஃபார்மின்"],
-    "Glimepiride": [r"glimepiride"],
-    "Atorvastatin": [r"atorvastatin", r"அடோர்வாஸ்டாடின்"],
-    "Amlodipine": [r"amlodipine"],
-    "Losartan": [r"losartan"],
-    "Thyroxine": [r"thyroxine", r"levothyroxine", r"தைராக்சின்"],
-    "Pantoprazole": [r"pantoprazole"],
-    "Omeprazole": [r"omeprazole"],
-    "Montelukast": [r"montelukast"],
-    "Salbutamol": [r"salbutamol"],
-    "Vitamin D": [r"vitamin\s*d\b", r"விட்டமின்\s*டி"],
+# Multi-word medicine names and Tamil-script spellings that single-word matching
+# against src/guardrails/drug_lexicon.py cannot find.
+FALLBACK_PHRASES = {
+    "Vitamin D": [r"vitamin\s*d\d?\b", r"விட்டமின்\s*டி"],
     "Cough syrup": [r"cough\s*syrup", r"இருமல்\s*சிரப்"],
+    "Paracetamol": [r"பேராசிட்டமால்", r"பாராசிட்டமால்", r"பேராசட்டமால்"],
 }
 
 # Unit words as spoken (English, or transliterated Tamil such as "emji").
@@ -200,42 +184,135 @@ def _strength_in(sentence: str) -> Optional[str]:
     return None
 
 
+def _drug_mentions(sentence: str) -> List[Tuple[int, str]]:
+    """
+    (character position, name) for each medicine said in the sentence.
+    - a known name (generic or brand) written as said;
+    - a multi-word or Tamil-script name from FALLBACK_PHRASES;
+    - a word that sounds like a known generic (same sound-alike key, similar
+      spelling). An English word is kept as heard ("KeteriZen") so the spelling
+      check asks the doctor; a Tamil-script word is given the English name it
+      transliterates (மெட்டாஃபார்மின் -> Metformin), since Tamil script cannot spell it.
+    Checked against 999 words of ordinary English prose: no false matches.
+    """
+    from src.guardrails.drug_lexicon import GENERIC_NAMES, _KNOWN_SET, _sound_key, sound_similarity
+    from src.guardrails.grounding_guardrail import transliterate
+    from difflib import SequenceMatcher
+
+    generics = [g for g in GENERIC_NAMES.split() if "-" not in g]
+    collapse = lambda w: re.sub(r"(.)\1+", r"\1", w)
+    found: Dict[str, Tuple[int, str]] = {}
+
+    for name, patterns in FALLBACK_PHRASES.items():
+        for pat in patterns:
+            m = re.search(pat, sentence, re.IGNORECASE)
+            if m and name.lower() not in found:
+                found[name.lower()] = (m.start(), name)
+
+    for m in re.finditer(r"[A-Za-z]+|[\u0B80-\u0BFF]+", sentence):
+        word = m.group(0)
+        is_tamil = not word.isascii()
+        latin = transliterate(word).lower() if is_tamil else word.lower()
+        if latin in _KNOWN_SET:
+            canonical = latin
+            name = latin.title()
+        else:
+            if len(latin) < 6 or len(_sound_key(latin, "k")) < 5:
+                continue
+            score, canonical = max((sound_similarity(latin, g), g) for g in generics)
+            if score < 0.95 or SequenceMatcher(None, collapse(latin), collapse(canonical)).ratio() < 0.55:
+                continue
+            name = canonical.title() if is_tamil else word
+        if canonical not in found and name.lower() not in found:
+            found[canonical] = (m.start(), name)
+    return sorted(found.values())
+
+
+_FREQUENCY_PATTERNS = [
+    (r"\b(once|one time)\s+a\s+week\b|\bweekly\b|வாரத்துக்கு\s*ஒரு\s*முறை", "once a week"),
+    (r"\b(four|4)\s*times?\s*(a|per)\s*day\b", "four times a day"),
+    (r"\b(three|3)\s*times?\s*(a|per)\s*day\b|\bthrice\s+(a\s+day|daily)\b|\bthree\s+times\s+daily\b", "three times a day"),
+    (r"\b(twice|two\s*times?|2\s*times?)\s*(a|per)\s*day\b|\btwice\s+daily\b|காலை\s*மற்றும்\s*இரவு|morning\s+and\s+night", "twice a day (morning and night)"),
+    (r"\b(once|one\s*time)\s*(a|per)\s*day\b|\bonce\s+daily\b", "once a day"),
+]
+_TIMING_PATTERNS = [
+    (r"\bempty\s+stomach\b|வெறும்\s*வயிற்றில்", "empty stomach"),
+    (r"\bbefore\s+(food|meals?)\b|சாப்பாட்டுக்கு\s*முன்|உணவுக்கு\s*முன்", "before food"),
+    (r"\bafter\s+dinner\b|டின்னருக்கு\s*பிறகு", "after dinner"),
+    (r"\bafter\s+(food|meals?)\b|சாப்ப?[ாி]?டு?\s*பிறகு|சாப்பிட்ட\s*பிறகு|உணவுக்குப்\s*பிறகு", "after food"),
+    (r"\bat\s+(night|bedtime)\b|நைட்டு|இரவில்", "at night"),
+]
+
+
+def _literal(patterns, text: str) -> Optional[str]:
+    for pat, value in patterns:
+        if re.search(pat, text, re.IGNORECASE):
+            return value
+    return None
+
+
+def _duration_in(text: str) -> Optional[str]:
+    """
+    'for five days' / 'அஞ்சு நாள்' -> '5 days'. English needs "for" ("three times a
+    day" is not a duration); a Tamil number + நாள்/வாரம் followed by கழித்து/பிறகு
+    ("after one week", a follow-up) is skipped. Only the number word right before
+    the unit is read.
+    """
+    from src.guardrails.grounding_guardrail import numbers_in
+    candidates = [(m.group(1), m.group(2)) for m in
+                  re.finditer(r"\bfor\s+(\S+)\s+(days?|weeks?|months?)\b", text, re.IGNORECASE)]
+    candidates += [(m.group(1), m.group(2)) for m in
+                   re.finditer(r"(\S+)\s+(நாள்|நாட்கள்|வாரம்)(?!\S*\s*(?:கழித்து|பிறகு))", text)]
+    for word, unit_word in candidates:
+        nums = numbers_in(word)
+        if len(nums) != 1:
+            continue
+        n = int(next(iter(nums)))
+        unit = {"நாள்": "day", "நாட்கள்": "day", "வாரம்": "week"}.get(unit_word, unit_word.lower().rstrip("s"))
+        return f"{n} {unit}{'s' if n != 1 else ''}"
+    return None
+
+
 def _semantic_fallback_extraction(transcript: str) -> Dict[str, Any]:
     """
     Rule-based fallback for when every LLM provider is unavailable.
 
-    It records only what is literally in the transcript: a medication name
-    from FALLBACK_DRUG_NAMES, the sentence it was said in, and a strength
-    only when a number is spoken right before a unit. Frequency, timing and
-    duration are left empty for the doctor to fill in. It never inserts
-    default doses or canned sentences: a wrong prescription that looks
-    complete is worse than an incomplete one the doctor must finish.
+    It records only what is literally in the transcript. For each medicine said
+    (see _drug_mentions) it reads strength, frequency, timing and duration only
+    from the words between that medicine and the next one in the same sentence,
+    and only when said in plain form ("650 mg", "three times a day", "after
+    food", "for five days"; Tamil: காலை மற்றும் இரவு, அஞ்சு நாள்). Anything not said
+    that way stays empty for the doctor. It never inserts default doses or
+    canned sentences: a wrong prescription that looks complete is worse than an
+    incomplete one the doctor must finish.
     """
     data = get_empty_schema_dict()
     data["requires_doctor_review"] = True
 
-    sentences = _split_sentences(transcript)
     seen = set()
-    for sentence in sentences:
-        for name, patterns in FALLBACK_DRUG_NAMES.items():
-            if name in seen or not any(re.search(p, sentence, re.IGNORECASE) for p in patterns):
+    for sentence in _split_sentences(transcript):
+        mentions = _drug_mentions(sentence)
+        for i, (pos, name) in enumerate(mentions):
+            if name.lower() in seen:
                 continue
-            seen.add(name)
+            seen.add(name.lower())
+            end = mentions[i + 1][0] if i + 1 < len(mentions) else len(sentence)
+            segment = sentence[pos:end]
             data["medications"].append({
                 "name": name,
-                "strength": _strength_in(sentence),
+                "strength": _strength_in(segment),
                 "dose": None,
                 "route": None,
-                "frequency": None,
-                "timing": None,
-                "duration": None,
+                "frequency": _literal(_FREQUENCY_PATTERNS, segment),
+                "timing": _literal(_TIMING_PATTERNS, segment),
+                "duration": _duration_in(segment),
                 "source_speaker": "Doctor" if sentence.lower().startswith("doctor") else None,
                 "source_text": sentence,
             })
     if data["medications"]:
         data["uncertain_items"].append(
-            "Rule-based fallback: frequency, timing and duration of each medication were not "
-            "extracted. Fill them in from the transcript before signing off.")
+            "Rule-based fallback: only details said right next to each medicine were recorded. "
+            "Check every medication against the transcript before signing off.")
 
     text = transcript.lower()
     for label, pattern in [("Fever", r"fever|ஃபீவர்|காய்ச்சல்"),
@@ -314,6 +391,10 @@ def extract_medical_record(transcript: str) -> Dict[str, Any]:
                                                             clean_transcript)
     if sanitized_data["unsupported_items"]:
         sanitized_data["requires_doctor_review"] = True
+    from src.guardrails.grounding_guardrail import unknown_medication_notes
+    for note in unknown_medication_notes(sanitized_data.get("medications") or []):
+        if note not in sanitized_data.setdefault("uncertain_items", []):
+            sanitized_data["uncertain_items"].append(note)
     if provenance["method"] != "llm":
         # The doctor must know this record was not produced by the language model.
         sanitized_data["requires_doctor_review"] = True

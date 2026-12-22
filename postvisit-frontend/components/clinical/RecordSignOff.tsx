@@ -39,18 +39,25 @@ const CHECK_LABEL: Record<UnsupportedItem["check"], string> = {
   evidence: "No supporting sentence in the transcript",
   name: "Drug name not heard in the transcript",
   strength: "Strength not heard in the transcript",
+  spelling: "Not a known medicine name",
 };
+
+// Same id rule as the server (src/guardrails/grounding_guardrail.py).
+const flagKey = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 
 /**
  * Doctor sign-off of the extracted clinical record.
  *
  * Medications the server could not ground in the transcript (unsupported_items)
  * block sign-off: the doctor removes each one, or ticks "I checked the recording"
- * for each flag. The server re-checks the final record and returns 409 with the
- * open flags if anything is still unresolved.
+ * for each flag. For a misheard name ("spelling") the doctor can pick the
+ * suggested medicine instead; the name is never changed without that click.
+ * The server re-checks the final record and returns 409 with the open flags if
+ * anything is still unresolved.
  */
 export function RecordSignOff({ consultationId, status, medicalRecord, onSignedOff }: RecordSignOffProps) {
   const [removed, setRemoved] = useState<Set<number>>(new Set());
+  const [renamed, setRenamed] = useState<Map<number, string>>(new Map());
   const [confirmed, setConfirmed] = useState<Set<string>>(new Set());
   const [serverFlags, setServerFlags] = useState<UnsupportedItem[] | null>(null);
   const [notes, setNotes] = useState("");
@@ -62,7 +69,12 @@ export function RecordSignOff({ consultationId, status, medicalRecord, onSignedO
     [serverFlags, medicalRecord]
   );
   const provenance = medicalRecord?.extraction_provenance;
-  const openFlags = flags.filter((f) => !removed.has(f.medication_index) && !confirmed.has(f.id));
+  const openFlags = flags.filter(
+    (f) =>
+      !removed.has(f.medication_index) &&
+      !confirmed.has(f.id) &&
+      !(f.check === "spelling" && renamed.has(f.medication_index))
+  );
 
   const flagsByMed = useMemo(() => {
     const m = new Map<number, UnsupportedItem[]>();
@@ -88,18 +100,36 @@ export function RecordSignOff({ consultationId, status, medicalRecord, onSignedO
     update(next);
   };
 
+  const applySuggestion = (index: number, name: string) => {
+    const next = new Map(renamed);
+    if (next.get(index) === name) next.delete(index);
+    else next.set(index, name);
+    setRenamed(next);
+  };
+
   const signOff = async () => {
     setBusy(true);
     try {
-      const corrected =
-        removed.size > 0
-          ? { ...medicalRecord, medications: medications.filter((_, i) => !removed.has(i)) }
+      const changed = removed.size > 0 || renamed.size > 0;
+      const corrected = changed
+        ? {
+            ...medicalRecord,
+            medications: medications
+              .map((m, i) => (renamed.has(i) ? { ...m, name: renamed.get(i) } : m))
+              .filter((_, i) => !removed.has(i)),
+          }
           : undefined;
+      // Picking a suggestion is the doctor's decision that the misheard word was
+      // that medicine, so the server's "name not in the sentence" check for the
+      // new name is confirmed with it (and recorded as confirmed by this doctor).
+      const nameConfirmations = Array.from(renamed.entries())
+        .filter(([i]) => !removed.has(i))
+        .map(([, name]) => `${flagKey(name)}:name`);
       await consultationsApi.review(consultationId, {
-        decision: removed.size > 0 ? "amended" : "approved",
+        decision: changed ? "amended" : "approved",
         notes: notes || undefined,
         corrected_medical_record: corrected,
-        confirmed_unsupported_item_ids: Array.from(confirmed),
+        confirmed_unsupported_item_ids: [...Array.from(confirmed), ...nameConfirmations],
       });
       toast.success("Clinical record signed off. You can now generate the patient summary.");
       onSignedOff?.();
@@ -111,6 +141,7 @@ export function RecordSignOff({ consultationId, status, medicalRecord, onSignedO
         // Indexes refer to the record we sent; show the server's view of what is still open.
         setServerFlags(open);
         setRemoved(new Set());
+        setRenamed(new Map());
         toast.error(`${open.length} flagged item(s) still need a decision.`);
       } else {
         toast.error(err?.message || "Sign-off failed.");
@@ -154,7 +185,8 @@ export function RecordSignOff({ consultationId, status, medicalRecord, onSignedO
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <span className="font-semibold text-[#172B28]">{med.name || "Unnamed medication"}</span>{" "}
+                  <span className="font-semibold text-[#172B28]">{renamed.get(i) || med.name || "Unnamed medication"}</span>{" "}
+                  {renamed.has(i) && <span className="text-[11px] text-[#5F736F]">(heard as “{med.name}”) </span>}
                   <span className="text-[#5F736F]">
                     {[med.strength, med.frequency, med.timing, med.duration].filter(Boolean).join(" · ")}
                   </span>
@@ -169,7 +201,37 @@ export function RecordSignOff({ consultationId, status, medicalRecord, onSignedO
                 </button>
               </div>
               {!isRemoved &&
-                medFlags.map((f) => (
+                medFlags.map((f) =>
+                  f.check === "spelling" && f.suggestions?.length ? (
+                    <div key={f.id} className="mt-2 text-[11px] text-[#991B1B]">
+                      <AlertTriangle className="inline h-3 w-3 mr-1" />
+                      <strong>{CHECK_LABEL.spelling}.</strong> {f.reason}
+                      <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                        {f.suggestions.map((s) => (
+                          <button
+                            key={s}
+                            onClick={() => applySuggestion(i, s)}
+                            className={`rounded-lg border px-2 py-0.5 font-semibold ${
+                              renamed.get(i) === s
+                                ? "border-[#0D9488] bg-[#0D9488] text-white"
+                                : "border-[#0D9488] bg-white text-[#0D9488] hover:bg-[#E7F5F1]"
+                            }`}
+                          >
+                            {renamed.get(i) === s ? `Using ${s}` : `Use ${s}`}
+                          </button>
+                        ))}
+                        <label className="flex items-center gap-1">
+                          <input
+                            type="checkbox"
+                            checked={confirmed.has(f.id)}
+                            disabled={renamed.has(i)}
+                            onChange={() => toggle(confirmed, f.id, setConfirmed)}
+                          />
+                          Keep “{med.name}” as heard
+                        </label>
+                      </div>
+                    </div>
+                  ) : (
                   <label key={f.id} className="mt-2 flex items-start gap-2 text-[11px] text-[#991B1B]">
                     <input
                       type="checkbox"
@@ -183,7 +245,8 @@ export function RecordSignOff({ consultationId, status, medicalRecord, onSignedO
                       correct.
                     </span>
                   </label>
-                ))}
+                  )
+                )}
             </li>
           );
         })}

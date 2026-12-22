@@ -112,3 +112,38 @@ def test_signoff_allowed_when_doctor_confirms_each_flag_and_confirmation_is_reco
     saved = get_consultation_repository().get_by_id(cid)["medical_record"]
     assert {c["id"] for c in saved["doctor_confirmed_items"]} == {"cefuroxime:name", "cefuroxime:strength"}
     assert all(c["confirmed_by"] == "Dr. Gate" for c in saved["doctor_confirmed_items"])
+
+
+# ------------------------------------------------------- misheard drug names
+# From the English Step D run: Whisper wrote "cetirizine" as "KeteriZen".
+EN_SENTENCE = "Yes, take KeteriZen 10 mg once a day at night, for five days."
+MISHEARD = {"name": "KeteriZen", "strength": "10 mg", "source_text": EN_SENTENCE}
+
+
+def test_misheard_name_is_flagged_with_suggestion():
+    flags = check_medications([MISHEARD], EN_SENTENCE)
+    assert [(f["id"], f["suggestions"]) for f in flags] == [("keterizen:spelling", ["Cetirizine"])]
+
+
+def test_known_names_and_brands_are_not_flagged_for_spelling():
+    meds = [{"name": n, "source_text": f"take {n} daily"} for n in ("Paracetamol", "Dolo 650", "Pan D", "Losartan")]
+    assert [f for f in check_medications(meds, " ".join(m["source_text"] for m in meds)) if f["check"] == "spelling"] == []
+
+
+def test_signoff_blocked_on_misheard_name_then_allowed_with_doctor_choice():
+    cid = _seed([MISHEARD], EN_SENTENCE)
+    r = client.post(f"/api/v1/consultations/{cid}/review", headers=DOCTOR, json={"decision": "approved"})
+    assert r.status_code == 409
+    flag = r.json()["error"]["unsupported_items"][0]
+    assert flag["check"] == "spelling" and flag["suggestions"] == ["Cetirizine"]
+
+    # What the sign-off panel sends when the doctor clicks "Use Cetirizine".
+    record = get_consultation_repository().get_by_id(cid)["medical_record"]
+    record = {**record, "medications": [{**MISHEARD, "name": "Cetirizine"}]}
+    r = client.post(f"/api/v1/consultations/{cid}/review", headers=DOCTOR,
+                    json={"decision": "amended", "corrected_medical_record": record,
+                          "confirmed_unsupported_item_ids": ["cetirizine:name"]})
+    assert r.status_code == 200, r.text
+    saved = get_consultation_repository().get_by_id(cid)["medical_record"]
+    assert saved["medications"][0]["name"] == "Cetirizine"
+    assert saved["unsupported_items"] == [] or all(f["id"] == "cetirizine:name" for f in saved["unsupported_items"])

@@ -7,7 +7,10 @@ A medication is flagged when any of these fails:
 1. evidence   - its source_text exists and at least 80% of its words are in the transcript;
 2. name       - the drug name sounds like a word (or 2-3 adjacent words) of that evidence;
 3. strength   - the number in its strength (e.g. 650 in "650 mg") is said in the evidence,
-                as digits, English number words or Tamil number words.
+                as digits, English number words or Tamil number words;
+4. spelling   - the name is a known medicine, or does not sound like one. A name
+                such as "KeteriZen" that sounds like a known medicine (Cetirizine)
+                is flagged with "suggestions" (src/guardrails/drug_lexicon.py).
 
 Tamil-script speech is transliterated to Latin and both sides are reduced to a
 consonant skeleton (paracetamol and பேராசிட்டமால் both give "prstml"), so English
@@ -24,6 +27,8 @@ import re
 import unicodedata
 from difflib import SequenceMatcher
 from typing import Any, Dict, List, Optional, Set
+
+from src.guardrails.drug_lexicon import suggest
 
 EVIDENCE_TOKEN_THRESHOLD = 0.8
 NAME_SIMILARITY_THRESHOLD = 0.75
@@ -194,6 +199,16 @@ def name_in_evidence(name: str, evidence: str) -> bool:
     return False
 
 
+def unknown_medication_notes(medications: List[Dict[str, Any]]) -> List[str]:
+    """Names that are not on the medicine list and sound like nothing on it (not blocking)."""
+    notes = []
+    for med in medications or []:
+        name = (med.get("name") or "").strip()
+        if name and suggest(name) == []:
+            notes.append(f"'{name}' is not in PostVisit's medicine list. Check the spelling before signing off.")
+    return notes
+
+
 def check_medications(medications: List[Dict[str, Any]], transcript: str) -> List[Dict[str, Any]]:
     """Returns one flag per failed check; an empty list means every medication is grounded."""
     transcript_tokens = set(_tokens(transcript))
@@ -206,9 +221,14 @@ def check_medications(medications: List[Dict[str, Any]], transcript: str) -> Lis
         # Name-based id, so removing another medication does not renumber this flag.
         key = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or f"unnamed-{idx + 1}"
 
-        def flag(check: str, reason: str):
+        def flag(check: str, reason: str, **extra):
             flags.append({"id": f"{key}:{check}", "medication_index": idx, "medication_name": name or None,
-                          "check": check, "reason": reason})
+                          "check": check, "reason": reason, **extra})
+
+        suggestions = suggest(name) if name else None
+        if suggestions:
+            flag("spelling", f"'{name}' is not a known medicine name. Did you mean {' or '.join(suggestions)}? "
+                             "Speech recognition may have misheard it.", suggestions=suggestions)
 
         ev_tokens = _tokens(evidence)
         if not ev_tokens:
