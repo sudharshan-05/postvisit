@@ -94,6 +94,20 @@ class MedicalOutputGuardrail:
                     sanitized_data["uncertain_items"].append(note)
             sanitized_data["requires_doctor_review"] = True
 
+        # 3b. Safety fields. sanitize_and_validate rebuilds the record and drops
+        # them; without this the doctor never sees the grounding flags or the
+        # warning that the rule-based fallback wrote the record. Flags are
+        # recomputed because step 3 may have removed medications.
+        from src.guardrails.grounding_guardrail import check_medications
+        if isinstance(raw_output, dict):
+            for field in ("extraction_provenance", "doctor_confirmed_items"):
+                if raw_output.get(field) is not None:
+                    sanitized_data[field] = raw_output[field]
+        sanitized_data["unsupported_items"] = check_medications(
+            sanitized_data.get("medications") or [], transcript_text or "")
+        if sanitized_data["unsupported_items"]:
+            sanitized_data["requires_doctor_review"] = True
+
         # 4. Mandatory Physician Review Flagging
         # Any consultation with uncertainties or new medications requires doctor review
         if sanitized_data.get("uncertain_items"):

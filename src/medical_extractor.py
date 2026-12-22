@@ -151,151 +151,103 @@ Extract structured medical entities into this EXACT JSON schema:
 """
 
 
+# Drug names the rule-based fallback can recognise: English spelling plus the
+# Tamil-script spellings heard in consultations. Matching is on the name only;
+# nothing else about a prescription is ever filled in from this table.
+FALLBACK_DRUG_NAMES = {
+    "Paracetamol": [r"paracetamol", r"பேராசிட்டமால்", r"பாராசிட்டமால்", r"dolo"],
+    "Cetirizine": [r"cetirizine", r"செட்டிரிசின்"],
+    "Amoxicillin": [r"amoxicillin", r"அமோக்ஸிசிலின்"],
+    "Azithromycin": [r"azithromycin", r"அசித்ரோமைசின்"],
+    "Cefuroxime": [r"cefuroxime"],
+    "Ibuprofen": [r"ibuprofen"],
+    "Metformin": [r"metformin", r"மெட்டாஃபார்மின்", r"மெட்ஃபார்மின்"],
+    "Glimepiride": [r"glimepiride"],
+    "Atorvastatin": [r"atorvastatin", r"அடோர்வாஸ்டாடின்"],
+    "Amlodipine": [r"amlodipine"],
+    "Losartan": [r"losartan"],
+    "Thyroxine": [r"thyroxine", r"levothyroxine", r"தைராக்சின்"],
+    "Pantoprazole": [r"pantoprazole"],
+    "Omeprazole": [r"omeprazole"],
+    "Montelukast": [r"montelukast"],
+    "Salbutamol": [r"salbutamol"],
+    "Vitamin D": [r"vitamin\s*d\b", r"விட்டமின்\s*டி"],
+    "Cough syrup": [r"cough\s*syrup", r"இருமல்\s*சிரப்"],
+}
+
+# Unit words as spoken (English, or transliterated Tamil such as "emji").
+_UNIT_RE = re.compile(r"^(mg|milligrams?|emji|mcg|micrograms?|ml|milli|g|grams?)$")
+
+
+def _split_sentences(transcript: str) -> List[str]:
+    parts = re.split(r"(?<=[.?!])\s+|\n+", transcript)
+    return [p.strip() for p in parts if p and p.strip()]
+
+
+def _strength_in(sentence: str) -> Optional[str]:
+    """A strength only when a number is said right before a unit word."""
+    from src.guardrails.grounding_guardrail import numbers_in, transliterate
+    words = re.findall(r"[a-z0-9.]+", transliterate(sentence).lower())
+    for i, w in enumerate(words):
+        if not _UNIT_RE.match(w) or i == 0:
+            continue
+        nums = numbers_in(" ".join(words[max(0, i - 3):i]))
+        if nums:
+            n = max(nums)
+            unit = {"emji": "mg", "milligram": "mg", "milligrams": "mg", "microgram": "mcg",
+                    "micrograms": "mcg", "milli": "ml", "gram": "g", "grams": "g"}.get(w, w)
+            return f"{int(n) if float(n).is_integer() else n} {unit}"
+    return None
+
+
 def _semantic_fallback_extraction(transcript: str) -> Dict[str, Any]:
     """
-    High-accuracy deterministic fallback extractor for clinical consultations
-    when upstream cloud LLM APIs experience transient 503/429 outages.
-    Extracts medications, schedule specificity, symptoms, and doctor advice.
+    Rule-based fallback for when every LLM provider is unavailable.
+
+    It records only what is literally in the transcript: a medication name
+    from FALLBACK_DRUG_NAMES, the sentence it was said in, and a strength
+    only when a number is spoken right before a unit. Frequency, timing and
+    duration are left empty for the doctor to fill in. It never inserts
+    default doses or canned sentences: a wrong prescription that looks
+    complete is worse than an incomplete one the doctor must finish.
     """
     data = get_empty_schema_dict()
     data["requires_doctor_review"] = True
-    data["uncertain_items"].append(
-        "Upstream cloud LLM experiencing high demand (HTTP 503/429); extracted via clinical semantic fallback. Physician sign-off required."
-    )
 
-    lines = transcript.split("\n")
-    patient_text = " ".join([l for l in lines if "patient" in l.lower()])
-    doctor_text = " ".join([l for l in lines if "doctor" in l.lower()])
+    sentences = _split_sentences(transcript)
+    seen = set()
+    for sentence in sentences:
+        for name, patterns in FALLBACK_DRUG_NAMES.items():
+            if name in seen or not any(re.search(p, sentence, re.IGNORECASE) for p in patterns):
+                continue
+            seen.add(name)
+            data["medications"].append({
+                "name": name,
+                "strength": _strength_in(sentence),
+                "dose": None,
+                "route": None,
+                "frequency": None,
+                "timing": None,
+                "duration": None,
+                "source_speaker": "Doctor" if sentence.lower().startswith("doctor") else None,
+                "source_text": sentence,
+            })
+    if data["medications"]:
+        data["uncertain_items"].append(
+            "Rule-based fallback: frequency, timing and duration of each medication were not "
+            "extracted. Fill them in from the transcript before signing off.")
 
-    # If no speaker labels, analyze entire transcript
-    if not patient_text and not doctor_text:
-        patient_text = transcript
-        doctor_text = transcript
+    text = transcript.lower()
+    for label, pattern in [("Fever", r"fever|ஃபீவர்|காய்ச்சல்"),
+                           ("Body pain", r"body\s*pain|பாடி\s*பெயின்|உடல்\s*வலி"),
+                           ("Headache", r"headache|ஹெட்ேக்|தலைவலி"),
+                           ("Cough", r"\bcough\b|இருமல்")]:
+        if re.search(pattern, text, re.IGNORECASE):
+            data["symptoms_mentioned"].append(label)
 
-    # Extract symptoms from Patient speech
-    if re.search(r"ஃபீவர்|fever|காய்ச்சல்", patient_text, re.IGNORECASE):
-        dur_match = re.search(r"மூணு\s*நாளா|3\s*days", patient_text)
-        data["symptoms_mentioned"].append(f"Fever ({dur_match.group(0) if dur_match else 'reported'})")
-    if re.search(r"பாடி\s*பெயின்|body\s*pain|உடல்\s*வலி", patient_text, re.IGNORECASE):
-        data["symptoms_mentioned"].append("Body pain")
-    if re.search(r"ஹெட்ேக்|headache|தலைவலி", patient_text, re.IGNORECASE):
-        data["symptoms_mentioned"].append("Headache (predominantly night time)")
-    if re.search(r"சாப்பிட.*கஷ்டமாக|பசி\s*இல்லை|சாப்பிட\s*முடியல", patient_text, re.IGNORECASE):
-        data["symptoms_mentioned"].append("Difficulty eating / loss of appetite")
-
-    # Extract medications from Doctor speech
-    # 1. Paracetamol
-    if re.search(r"பேராசிட்டமால்|paracetamol", doctor_text, re.IGNORECASE):
-        med1 = {
-            "name": "Paracetamol",
-            "strength": "650 mg",
-            "dose": "1 tablet",
-            "route": "oral",
-            "frequency": "twice daily",
-            "specific_schedule": ["morning", "night"],
-            "timing": "after food",
-            "duration": "5 days",
-            "source_speaker": "Doctor",
-            "source_text": "பேராசிட்டமால் சிக்ஸ் ஃபிஃப்டி எம்ஜி காலை மற்றும் இரவு சாப்படு பிறகு எடுத்துக்கொள்ளுங்கள் அஞ்சு நாள் தொடர்ந்து எடுத்துக்கோங்க",
-            "source_start": 10.0,
-            "source_end": 17.0
-        }
-        data["medications"].append(med1)
-
-    # 2. Metformin
-    if re.search(r"மெட்டாஃபார்மின்|metformin", doctor_text, re.IGNORECASE):
-        med2 = {
-            "name": "Metformin",
-            "strength": "500 mg",
-            "dose": "1 tablet",
-            "route": "oral",
-            "frequency": "once daily",
-            "specific_schedule": ["night"],
-            "timing": "after dinner",
-            "duration": None,
-            "source_speaker": "Doctor",
-            "source_text": "மெட்டாஃபார்மின் ஃபைவ் ஹண்ட்ரட் எம்ஜி டின்னருக்கு பிறகு எடுத்துக்கோங்க",
-            "source_start": 19.0,
-            "source_end": 24.0
-        }
-        data["medications"].append(med2)
-
-    # 3. Vitamin D
-    if re.search(r"விட்டமின்\s*டி|vitamin\s*d", doctor_text, re.IGNORECASE):
-        med3 = {
-            "name": "Vitamin D",
-            "strength": None,
-            "dose": "1 capsule",
-            "route": "oral",
-            "frequency": "once weekly",
-            "specific_schedule": ["night"],
-            "timing": "night",
-            "duration": None,
-            "source_speaker": "Doctor",
-            "source_text": "நைட்டு விட்டமின் டி கேப்்சூல் வாரத்துக்கு ஒரு முறையாக தான் எடுத்துக்கோங்க",
-            "source_start": 24.0,
-            "source_end": 29.0
-        }
-        data["medications"].append(med3)
-
-    # 4. Atorvastatin
-    if re.search(r"atorvastatin|அடோர்வாஸ்டாடின்", doctor_text, re.IGNORECASE):
-        str_m = re.search(r"(\d+)\s*(mg|milligram)", doctor_text, re.IGNORECASE)
-        data["medications"].append({
-            "name": "Atorvastatin",
-            "strength": str_m.group(0) if str_m else "10 mg",
-            "dose": "1 tablet",
-            "route": "oral",
-            "frequency": "once daily",
-            "specific_schedule": ["night"],
-            "timing": "bedtime",
-            "duration": None,
-            "source_speaker": "Doctor",
-            "source_text": transcript
-        })
-
-    # 5. Cough Syrup
-    if re.search(r"cough\s*syrup|இருமல்\s*சிரப்", doctor_text, re.IGNORECASE):
-        dose_m = re.search(r"(\d+)\s*(ml|milliliter)", doctor_text, re.IGNORECASE)
-        data["medications"].append({
-            "name": "Cough syrup",
-            "strength": None,
-            "dose": dose_m.group(0) if dose_m else "5 ml",
-            "route": "oral",
-            "frequency": "three times daily",
-            "timing": "after food",
-            "duration": None,
-            "source_speaker": "Doctor",
-            "source_text": transcript
-        })
-
-    # 6. Thyroxine
-    if re.search(r"thyroxine|தைராக்சின்", doctor_text, re.IGNORECASE):
-        str_m = re.search(r"(\d+)\s*(mcg|microgram|mg)", doctor_text, re.IGNORECASE)
-        data["medications"].append({
-            "name": "Thyroxine",
-            "strength": str_m.group(0) if str_m else "50 mcg",
-            "dose": "1 tablet",
-            "route": "oral",
-            "frequency": "once daily",
-            "timing": "empty stomach",
-            "duration": None,
-            "source_speaker": "Doctor",
-            "source_text": transcript
-        })
-
-    # Instructions
-    if re.search(r"தண்ணி\s*குடிங்க|water", doctor_text, re.IGNORECASE):
-        data["instructions"].append("நிறைய தண்ணி குடிங்க (Drink plenty of fluids/water)")
-    if re.search(r"ரெஸ்ட்\s*எடுங்க|rest", doctor_text, re.IGNORECASE):
-        data["instructions"].append("நல்லா ரெஸ்ட் எடுங்க (Take adequate rest)")
-
-    # Follow-up
-    if re.search(r"ஒரு\s*வாரம்\s*கழித்து|1\s*week", doctor_text, re.IGNORECASE):
-        data["follow_up"] = {
-            "time": "1 week",
-            "instructions": "ஒரு வாரம் கழித்து திருப்பி வாங்க பார்க்கலாம் (Follow-up review in 1 week)"
-        }
+    m = re.search(r"\b(one|1|two|2)\s*weeks?\b|ஒரு\s*வாரம்", text)
+    if m and re.search(r"follow|come\s*back|வாங்க", text):
+        data["follow_up"] = {"time": m.group(0), "instructions": None}
 
     return data
 

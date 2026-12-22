@@ -151,6 +151,11 @@ class PipelineService:
             warnings=med_info.get("warnings", []),
             symptoms_mentioned=med_info.get("symptoms_mentioned", []),
             uncertain_items=med_info.get("uncertain_items", []),
+            # Safety fields: without them the doctor's screen shows no grounding
+            # flags and no warning that the rule-based fallback produced the record.
+            extraction_provenance=med_info.get("extraction_provenance"),
+            unsupported_items=med_info.get("unsupported_items") or [],
+            doctor_confirmed_items=med_info.get("doctor_confirmed_items") or [],
             requires_doctor_review=med_info.get("requires_doctor_review", True)
         )
 

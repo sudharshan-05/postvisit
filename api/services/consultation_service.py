@@ -319,6 +319,11 @@ class ConsultationService:
                 warnings=raw_med.get("warnings", []),
                 symptoms_mentioned=raw_med.get("symptoms_mentioned", []),
                 uncertain_items=raw_med.get("uncertain_items", []),
+                # Safety fields: without them the doctor's screen shows no grounding
+                # flags and no warning that the rule-based fallback produced the record.
+                extraction_provenance=raw_med.get("extraction_provenance"),
+                unsupported_items=raw_med.get("unsupported_items") or [],
+                doctor_confirmed_items=raw_med.get("doctor_confirmed_items") or [],
                 requires_doctor_review=requires_review
             )
 

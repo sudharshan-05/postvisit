@@ -10,6 +10,7 @@ Validates the 8 critical consultation interaction scenarios specified in Section
   Test 7: Doctor gives 3-4 medicines in one paragraph
   Test 8: Patient mentions an existing medicine
 """
+import os
 
 import sys
 import unittest
@@ -118,6 +119,9 @@ class TestSpeakerDiarizationScenarios(unittest.TestCase):
 
         self.assertEqual(segments[1]["speaker_id"], "SPEAKER_01", "Micro-flip should be smoothed to maintain temporal continuity")
 
+    # Needs the LLM: the schedule is extracted by the model. It used to pass
+    # offline only because the rule-based fallback pasted a canned prescription.
+    @unittest.skipUnless(os.getenv("RUN_LIVE_LLM") == "1", "live LLM test; set RUN_LIVE_LLM=1")
     def test_scenario_7_doctor_prescribes_multiple_medicines(self):
         """Test 7: Doctor gives 3-4 medicines in one turn; preserves specific schedule."""
         text = (
