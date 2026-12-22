@@ -228,7 +228,11 @@ class LLMClient:
 
                 if response.status_code == 200:
                     data = response.json()
-                    raw_text = data["choices"][0]["message"]["content"]
+                    raw_text = data["choices"][0]["message"].get("content")
+                    if not raw_text:
+                        # Seen on NVIDIA: a reasoning model returned no answer text.
+                        last_error = "Empty response: the model returned no answer text"
+                        break
                     return self._parse_json_text(raw_text)
 
                 if response.status_code == 429 and "per day" in response.text:
