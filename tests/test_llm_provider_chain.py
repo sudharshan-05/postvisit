@@ -5,6 +5,8 @@ Found in Step C/D: when Groq hit its daily cap (HTTP 429), extraction silently
 switched to a rule-based fallback and the record did not say so.
 """
 
+import os
+import unittest
 import pytest
 
 import src.medical_extractor as mx
@@ -67,3 +69,36 @@ def test_extraction_labels_rule_based_fallback(monkeypatch):
     assert rec["extraction_provenance"]["method"] == "rule_based_fallback"
     assert rec["requires_doctor_review"] is True
     assert "rule-based fallback" in rec["uncertain_items"][0]
+
+
+class NvidiaSettingsTests(unittest.TestCase):
+    def _nvidia(self, env):
+        from unittest.mock import patch
+        from src.llm_client import build_llm_chain
+        base = {"NVIDIA_API_KEY": "nv-test", "LLM_API_KEY": "gq-test", "LLM_PROVIDER": "groq"}
+        with patch.dict(os.environ, {**base, **env}, clear=False):
+            return [c for c in build_llm_chain().clients if c.provider == "nvidia"][0]
+
+    def test_timeout_thinking_and_base_url_from_env(self):
+        c = self._nvidia({"NVIDIA_TIMEOUT_SECONDS": "150", "NVIDIA_THINKING": "off",
+                          "NVIDIA_BASE_URL": "https://example.invalid/v1/chat/completions",
+                          "NVIDIA_MODEL": "qwen/qwen4-35b-a3b"})
+        self.assertEqual(c.timeout, 150.0)
+        self.assertEqual(c.extra_payload, {"chat_template_kwargs": {"enable_thinking": False}})
+        self.assertEqual(c.base_url, "https://example.invalid/v1/chat/completions")
+
+    def test_defaults_when_unset(self):
+        from src.llm_client import DEFAULT_NVIDIA_MODEL, PROVIDER_URLS
+        c = self._nvidia({"NVIDIA_TIMEOUT_SECONDS": "", "NVIDIA_THINKING": "", "NVIDIA_BASE_URL": "", "NVIDIA_MODEL": ""})
+        self.assertEqual((c.model, c.base_url, c.timeout, c.extra_payload),
+                         (DEFAULT_NVIDIA_MODEL, PROVIDER_URLS["nvidia"], 120.0, {}))
+
+    def test_timeout_is_not_retried(self):
+        import httpx
+        from unittest.mock import patch
+        from src.llm_client import LLMClient
+        c = LLMClient(provider="nvidia", model="m", api_key="k", base_url="https://x.invalid", timeout=1)
+        with patch("httpx.Client.post", side_effect=httpx.ReadTimeout("slow")) as post:
+            with self.assertRaises(RuntimeError):
+                c.generate_json("s", "u", max_retries=3)
+        self.assertEqual(post.call_count, 1)

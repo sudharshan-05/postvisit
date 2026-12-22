@@ -29,7 +29,9 @@ PROVIDER_URLS = {
     "openai": "https://api.openai.com/v1/chat/completions",
     "nvidia": "https://integrate.api.nvidia.com/v1/chat/completions",
 }
-DEFAULT_NVIDIA_MODEL = "meta/llama-3.3-70b-instruct"
+# meta/llama-3.3-70b-instruct was retired on NVIDIA's API (HTTP 410, Dec 2026).
+DEFAULT_NVIDIA_MODEL = "qwen/qwen4-35b-a3b"
+DEFAULT_NVIDIA_TIMEOUT_SECONDS = 120.0
 
 
 class LLMClient:
@@ -47,13 +49,19 @@ class LLMClient:
         provider: Optional[str] = None,
         model: Optional[str] = None,
         api_key: Optional[str] = None,
-        base_url: Optional[str] = None
+        base_url: Optional[str] = None,
+        timeout: Optional[float] = None,
+        extra_payload: Optional[Dict[str, Any]] = None,
     ):
         default_provider = "groq" if (os.getenv("GROQ_API_KEY") or os.getenv("LLM_PROVIDER") == "groq") else "gemini"
         self.provider = (provider or os.getenv("LLM_PROVIDER", default_provider)).lower()
         self.model = model or os.getenv("LLM_MODEL", DEFAULT_LLM_MODEL if self.provider == "groq" else "gemini-3.5-flash-lite")
         self.api_key = api_key or os.getenv("LLM_API_KEY", "") or os.getenv("GROQ_API_KEY", "")
         self.base_url = base_url or os.getenv("LLM_BASE_URL", "")
+        # Per-provider request timeout (overrides the call's default) and extra
+        # request fields, e.g. NVIDIA's chat_template_kwargs.
+        self.timeout = timeout
+        self.extra_payload = extra_payload or {}
 
         # Fallback candidate models for high-traffic spikes
         self.fallback_models = [
@@ -84,6 +92,8 @@ class LLMClient:
         Executes an inference request to the configured LLM provider and returns parsed JSON.
         Guarantees retry on transient network errors or rate spikes.
         """
+        if self.timeout:
+            timeout = self.timeout
         if self.provider == "gemini":
             return self._generate_gemini_json(
                 system_prompt=system_prompt,
@@ -208,6 +218,7 @@ class LLMClient:
         # for JSON and _parse_json_text strips any wrapping.
         if self.provider != "nvidia":
             payload["response_format"] = {"type": "json_object"}
+        payload.update(self.extra_payload)
 
         last_error = None
         for attempt in range(1, max_retries + 1):
@@ -242,7 +253,12 @@ class LLMClient:
                 last_error = f"API Error (HTTP {response.status_code}): {response.text[:200]}"
                 break
 
-            except (httpx.TimeoutException, httpx.NetworkError) as e:
+            except httpx.TimeoutException as e:
+                # A request that ran past the full timeout will not finish sooner on
+                # retry: move on to the next provider instead of stalling the visit.
+                last_error = f"Timed out after {timeout:.0f}s: {str(e)}"
+                break
+            except httpx.NetworkError as e:
                 last_error = f"Network exception: {str(e)}"
                 time.sleep(1.0 * attempt)
             except Exception as e:
@@ -369,8 +385,20 @@ def build_llm_chain() -> LLMProviderChain:
         logger.warning("Primary LLM provider not configured: %s", exc)
     nvidia_key = os.getenv("NVIDIA_API_KEY", "")
     if nvidia_key:
+        thinking = os.getenv("NVIDIA_THINKING", "").strip().lower()
+        extra = {}
+        if thinking in ("off", "false", "0", "no"):
+            extra = {"chat_template_kwargs": {"enable_thinking": False}}
+        elif thinking in ("on", "true", "1", "yes"):
+            extra = {"chat_template_kwargs": {"enable_thinking": True}}
+        try:
+            nv_timeout = float(os.getenv("NVIDIA_TIMEOUT_SECONDS") or DEFAULT_NVIDIA_TIMEOUT_SECONDS)
+        except ValueError:
+            nv_timeout = DEFAULT_NVIDIA_TIMEOUT_SECONDS
         clients.append(LLMClient(provider="nvidia",
-                                 model=os.getenv("NVIDIA_MODEL", DEFAULT_NVIDIA_MODEL),
+                                 model=os.getenv("NVIDIA_MODEL") or DEFAULT_NVIDIA_MODEL,
                                  api_key=nvidia_key,
-                                 base_url=PROVIDER_URLS["nvidia"]))
+                                 base_url=os.getenv("NVIDIA_BASE_URL") or PROVIDER_URLS["nvidia"],
+                                 timeout=nv_timeout,
+                                 extra_payload=extra))
     return LLMProviderChain(clients)
