@@ -48,6 +48,18 @@ from api.schemas.workflow import (
 )
 from src.medical_schema import MedicationItem, TestItem, FollowUpItem
 from src.tools.clinical_tools import SaveDoctorReviewTool
+from src.guardrails.grounding_guardrail import check_medications
+
+
+class UnresolvedSafetyFlags(ValueError):
+    """Sign-off refused: medications not grounded in the transcript are neither removed nor confirmed."""
+
+    def __init__(self, flags: List[Dict[str, Any]]):
+        self.flags = flags
+        super().__init__(
+            f"{len(flags)} medication item(s) are not supported by the transcript. Remove or correct "
+            "them, or confirm each one by id in confirmed_unsupported_item_ids."
+        )
 from src.tools.base import ToolContext
 
 logger = logging.getLogger("postvisit.services.consultation")
@@ -396,12 +408,33 @@ class ConsultationService:
         doctor_name: str,
         decision: str = "approved",
         notes: Optional[str] = None,
-        corrected_medical_record: Optional[Dict[str, Any]] = None
+        corrected_medical_record: Optional[Dict[str, Any]] = None,
+        confirmed_unsupported_item_ids: Optional[List[str]] = None
     ) -> DoctorReviewResponse:
         """
         Executes physician review sign-off via SaveDoctorReviewTool.
         Transitions consultation and workflow status to 'completed'.
+
+        Safety gate: the final record (the doctor's corrected record, or the stored
+        one) is re-checked against the stored transcript. Every medication that is
+        not grounded must be removed/corrected or explicitly confirmed by id, or the
+        sign-off is refused with UnresolvedSafetyFlags.
         """
+        stored = self.repository.get_by_id(consultation_id)
+        if not stored:
+            raise ValueError(f"Consultation '{consultation_id}' not found.")
+        final_record = dict(corrected_medical_record or stored.get("medical_record") or {})
+        transcript_text = " ".join(str(t.get("text", "")) for t in (stored.get("transcript") or [])
+                                   if isinstance(t, dict))
+        flags = check_medications(final_record.get("medications") or [], transcript_text)
+        confirmed = set(confirmed_unsupported_item_ids or [])
+        unresolved = [f for f in flags if f["id"] not in confirmed]
+        if unresolved:
+            raise UnresolvedSafetyFlags(unresolved)
+        final_record["unsupported_items"] = flags
+        final_record["doctor_confirmed_items"] = [{**f, "confirmed_by": doctor_name} for f in flags]
+        corrected_medical_record = final_record
+
         tool = SaveDoctorReviewTool()
         context = ToolContext(caller_id=doctor_name, role="doctor", permissions=["*"])
         params = {

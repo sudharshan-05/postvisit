@@ -100,6 +100,10 @@ class DoctorReviewRequest(BaseModel):
         default=None,
         description="Amended medical JSON if modifications were made"
     )
+    confirmed_unsupported_item_ids: List[str] = Field(
+        default_factory=list,
+        description="Ids of unsupported_items the doctor checked and confirms are correct"
+    )
 
 
 class DoctorReviewResponse(BaseModel):

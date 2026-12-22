@@ -30,6 +30,7 @@ from api.schemas.workflow import (
 )
 from api.services.consultation_service import (
     ConsultationService,
+    UnresolvedSafetyFlags,
     get_consultation_service
 )
 
@@ -335,9 +336,16 @@ async def submit_doctor_review(
             doctor_name=doctor.get("doctor_name") or doctor["user_id"],
             decision=payload.decision,
             notes=payload.notes,
-            corrected_medical_record=payload.corrected_medical_record
+            corrected_medical_record=payload.corrected_medical_record,
+            confirmed_unsupported_item_ids=payload.confirmed_unsupported_item_ids
         )
         return result
+    except UnresolvedSafetyFlags as uf:
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content={"error": {"code": "UNSUPPORTED_ITEMS_UNRESOLVED", "message": str(uf),
+                               "unsupported_items": uf.flags}}
+        )
     except ValueError as ve:
         return JSONResponse(
             status_code=status.HTTP_400_BAD_REQUEST,

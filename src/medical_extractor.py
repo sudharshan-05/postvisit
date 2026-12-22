@@ -28,6 +28,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 from src.llm_client import LLMClient, LLMProviderChain, build_llm_chain
 from src.medical_schema import get_empty_schema_dict
 from src.medical_validator import sanitize_and_validate, validate_schema
+from src.guardrails.grounding_guardrail import check_medications
 
 # Singleton LLM client instance (initialized on demand)
 _LLM_CLIENT: Optional[LLMProviderChain] = None
@@ -356,6 +357,11 @@ def extract_medical_record(transcript: str) -> Dict[str, Any]:
 
     sanitized_data, validation_summary = sanitize_and_validate(raw_extracted, clean_transcript)
     sanitized_data["extraction_provenance"] = provenance
+    # Medications not grounded in the transcript block sign-off until resolved.
+    sanitized_data["unsupported_items"] = check_medications(sanitized_data.get("medications") or [],
+                                                            clean_transcript)
+    if sanitized_data["unsupported_items"]:
+        sanitized_data["requires_doctor_review"] = True
     if provenance["method"] != "llm":
         # The doctor must know this record was not produced by the language model.
         sanitized_data["requires_doctor_review"] = True

@@ -140,6 +140,10 @@ class MedicalExtraction(BaseModel):
         default_factory=list,
         description="Extracted items not grounded in the transcript. Sign-off is blocked until each is removed or confirmed."
     )
+    doctor_confirmed_items: List[Dict[str, Any]] = Field(
+        default_factory=list,
+        description="Flagged items the signing doctor explicitly confirmed (audit trail)."
+    )
 
     def to_dict(self) -> Dict[str, Any]:
         """Returns standard python dict with None/null values preserved."""

@@ -1,0 +1,114 @@
+"""
+Medication grounding guardrail and the sign-off safety gate.
+
+Cases come from the Step C real pipeline run (docs/step_c_pipeline_run.md):
+- Tamil run: three medications, all said in the transcript -> no flags.
+- English run through the Tamil-only ASR: the LLM invented "Cefuroxime 250 mg"
+  from a garbled sentence that says "ten milligrams" -> flagged on name and strength.
+"""
+
+import uuid
+
+from fastapi.testclient import TestClient
+
+from api.main import app
+from api.repositories.consultation_repository import get_consultation_repository
+from src.guardrails.grounding_guardrail import check_medications, numbers_in, skeleton
+
+TA_TRANSCRIPT = (
+    "சரி கவலைப்பட வேண்டாம் பேராசிட்டமால் சிக்ஸ் ஃபிஃப்டி எம்ஜி காலை மற்றும் இரவு சாப்படு பிறகு "
+    "எடுத்துக்கொள்ளுங்கள் அஞ்சு நாள் தொடர்ந்து எடுத்துக்கோங்க மெட்டாஃபார்மின் ஃபைவ் ஹண்ட்ரட் எம்ஜி "
+    "டின்னருக்கு பிறகு எடுத்துக்கோங்க நைட்டு விட்டமின் டி கேப்்சூல் வாரத்துக்கு ஒரு முறைய தான் எடுத்துக்கோங்க"
+)
+TA_MEDS = [
+    {"name": "Paracetamol", "strength": "650 mg",
+     "source_text": "பேராசிட்டமால் சிக்ஸ் ஃபிஃப்டி எம்ஜி காலை மற்றும் இரவு சாப்படு பிறகு எடுத்துக்கொள்ளுங்கள்"},
+    {"name": "Metformin", "strength": "500 mg",
+     "source_text": "மெட்டாஃபார்மின் ஃபைவ் ஹண்ட்ரட் எம்ஜி டின்னருக்கு பிறகு எடுத்துக்கோங்க"},
+    {"name": "Vitamin D", "strength": None,
+     "source_text": "விட்டமின் டி கேப்்சூல் வாரத்துக்கு ஒரு முறைய தான் எடுத்துக்கோங்க"},
+]
+EN_GARBLED_EVIDENCE = "ஸ் டேக் கேரு ராயஸ் அன் டென் மில்ிலோகிராம்ஸ் ஒன்ஸ் அ டே எட நைட்ஃபர் ஃைவ் ேஸ்"
+
+
+def test_skeleton_matches_drug_names_across_scripts():
+    assert skeleton("Paracetamol") == skeleton("பேராசிட்டமால்")
+    assert skeleton("Metformin") == skeleton("மெட்டாஃபார்மின்")
+
+
+def test_numbers_in_spoken_forms():
+    assert 650 in numbers_in("பேராசிட்டமால் சிக்ஸ் ஃபிஃப்டி எம்ஜி")     # "six fifty"
+    assert 500 in numbers_in("ஃபைவ் ஹண்ட்ரட் எம்ஜி")                 # "five hundred"
+    assert 500 in numbers_in("ஐநூறு மில்லிகிராம்")                    # Tamil word
+    assert 650 in numbers_in("take 650 mg")
+    assert 650 in numbers_in("six hundred and fifty milligrams")
+
+
+def test_grounded_tamil_medications_have_no_flags():
+    assert check_medications(TA_MEDS, TA_TRANSCRIPT) == []
+
+
+def test_invented_medication_is_flagged_on_name_and_strength():
+    meds = [{"name": "Cefuroxime", "strength": "250 mg", "source_text": EN_GARBLED_EVIDENCE}]
+    checks = {f["check"] for f in check_medications(meds, EN_GARBLED_EVIDENCE)}
+    assert checks == {"name", "strength"}
+
+
+def test_missing_or_absent_evidence_is_flagged():
+    meds = [{"name": "Amoxicillin", "strength": "500 mg", "source_text": None},
+            {"name": "Ibuprofen", "strength": "400 mg", "source_text": "take ibuprofen 400 mg twice daily"}]
+    flags = check_medications(meds, "take paracetamol at night")
+    assert [f["check"] for f in flags] == ["evidence", "evidence"]
+    assert flags[0]["id"] == "amoxicillin:evidence"
+
+
+# ------------------------------------------------------------- sign-off gate
+client = TestClient(app)
+DOCTOR = {"X-User-Role": "doctor", "X-User-Id": "dr_gate", "X-Doctor-Name": "Dr. Gate"}
+
+
+def _seed(meds, transcript_text):
+    repo = get_consultation_repository()
+    cid = str(uuid.uuid4())
+    repo.create(consultation_id=cid, original_filename="gate.wav", media_type="audio/wav")
+    repo.update_completed(
+        consultation_id=cid, duration_seconds=30.0,
+        transcript=[{"speaker": "Doctor", "text": transcript_text, "start": 0.0, "end": 30.0}],
+        medical_record={"medications": meds, "tests": [], "instructions": [],
+                        "follow_up": {"time": None, "instructions": None}, "warnings": [],
+                        "symptoms_mentioned": [], "uncertain_items": [], "requires_doctor_review": True},
+        validation_result={"valid": True, "errors": [], "warnings": []},
+    )
+    return cid
+
+
+INVENTED = {"name": "Cefuroxime", "strength": "250 mg", "source_text": EN_GARBLED_EVIDENCE}
+
+
+def test_signoff_blocked_while_invented_medication_unresolved():
+    cid = _seed(TA_MEDS + [INVENTED], TA_TRANSCRIPT + " " + EN_GARBLED_EVIDENCE)
+    r = client.post(f"/api/v1/consultations/{cid}/review", headers=DOCTOR, json={"decision": "approved"})
+    assert r.status_code == 409, r.text
+    body = r.json()["error"]
+    assert body["code"] == "UNSUPPORTED_ITEMS_UNRESOLVED"
+    assert {f["id"] for f in body["unsupported_items"]} == {"cefuroxime:name", "cefuroxime:strength"}
+
+
+def test_signoff_allowed_after_doctor_removes_the_item():
+    cid = _seed(TA_MEDS + [INVENTED], TA_TRANSCRIPT + " " + EN_GARBLED_EVIDENCE)
+    record = get_consultation_repository().get_by_id(cid)["medical_record"]
+    record = {**record, "medications": TA_MEDS}
+    r = client.post(f"/api/v1/consultations/{cid}/review", headers=DOCTOR,
+                    json={"decision": "amended", "corrected_medical_record": record})
+    assert r.status_code == 200, r.text
+
+
+def test_signoff_allowed_when_doctor_confirms_each_flag_and_confirmation_is_recorded():
+    cid = _seed(TA_MEDS + [INVENTED], TA_TRANSCRIPT + " " + EN_GARBLED_EVIDENCE)
+    r = client.post(f"/api/v1/consultations/{cid}/review", headers=DOCTOR,
+                    json={"decision": "approved",
+                          "confirmed_unsupported_item_ids": ["cefuroxime:name", "cefuroxime:strength"]})
+    assert r.status_code == 200, r.text
+    saved = get_consultation_repository().get_by_id(cid)["medical_record"]
+    assert {c["id"] for c in saved["doctor_confirmed_items"]} == {"cefuroxime:name", "cefuroxime:strength"}
+    assert all(c["confirmed_by"] == "Dr. Gate" for c in saved["doctor_confirmed_items"])
