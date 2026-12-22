@@ -491,7 +491,10 @@ class WorkflowOrchestrator:
             duration_seconds=context.duration_seconds,
             transcript=serialized_transcript,
             medical_record=context.medical_record or {},
-            validation_result=context.validation_result or {"valid": True, "errors": [], "warnings": []}
+            validation_result=context.validation_result or {"valid": True, "errors": [], "warnings": []},
+            # One write: saving "completed" first and "pending_doctor_review" in a
+            # second write left an unreviewed record "completed" if that write failed.
+            status="pending_doctor_review",
         )
 
         self.workflow_repo.update_workflow_step(
@@ -508,17 +511,7 @@ class WorkflowOrchestrator:
             current_step=WorkflowState.PENDING_DOCTOR_REVIEW.value
         )
 
-        # Update consultation status to reflect pending doctor review
-        if self.consultation_repo.is_connected:
-            try:
-                self.consultation_repo.client.table("consultations").update(
-                    {"status": "pending_doctor_review"}
-                ).eq("id", consultation_id).execute()
-            except Exception as ex:
-                logger.warning(f"Could not update status to pending_doctor_review in Supabase: {ex}")
-        else:
-            if consultation_id in self.consultation_repo._in_memory_db:
-                self.consultation_repo._in_memory_db[consultation_id]["status"] = "pending_doctor_review"
+        # The consultation was saved as pending_doctor_review in Step 7 (one write).
 
         logger.info(
             f"Workflow successfully reached PENDING_DOCTOR_REVIEW [consultation_id={consultation_id}]"

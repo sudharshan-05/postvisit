@@ -221,11 +221,13 @@ class ConsultationService:
                 duration_seconds=duration_sec,
                 transcript=transcript_data,
                 medical_record=medical_record_data,
-                validation_result=validation_data
+                validation_result=validation_data,
+                status="pending_doctor_review",  # not signed off yet
             )
 
             pipeline_result.consultation_id = consultation_id
             pipeline_result.media_storage_path = storage_path
+            pipeline_result.status = "pending_doctor_review"
             return pipeline_result
 
         except Exception as e:

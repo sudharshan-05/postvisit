@@ -111,7 +111,7 @@ export function SummaryReviewComparison({
       medication_name: m.medication_name || m.name,
       strength: m.strength || m.dosage,
       dose: m.dose,
-      route: m.route || "oral",
+      route: m.route || undefined, // never guess: inhalers and eye drops are not oral
       frequency: m.frequency,
       timing: m.timing,
       duration: m.duration,

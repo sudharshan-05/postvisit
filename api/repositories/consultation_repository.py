@@ -229,15 +229,17 @@ class ConsultationRepository:
         duration_seconds: float,
         transcript: List[Dict[str, Any]],
         medical_record: Dict[str, Any],
-        validation_result: Dict[str, Any]
+        validation_result: Dict[str, Any],
+        status: str = "completed",
     ) -> Dict[str, Any]:
         """
-        Updates consultation record upon successful AI processing.
-        Sets status='completed' and saves transcript, medical_record, and validation JSONB.
+        Saves transcript, medical_record and validation JSONB with a status.
+        AI processing saves status 'pending_doctor_review'; only the doctor's
+        sign-off saves 'completed'.
         """
         now_iso = datetime.now(timezone.utc).isoformat()
         update_data = {
-            "status": "completed",
+            "status": status,
             "duration_seconds": round(float(duration_seconds), 2),
             "transcript": transcript,
             "medical_record": medical_record,

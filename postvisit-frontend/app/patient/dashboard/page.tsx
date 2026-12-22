@@ -208,7 +208,8 @@ export default function PatientDashboardPage() {
                         {med.medicine_name || med.name} {med.strength || med.dose}
                       </span>
                       <span className="text-[11px] text-[#5F736F]">
-                        {med.frequency || "As directed"} • {med.timing || med.instructions || "After food"}
+                        {[med.frequency, med.timing || med.instructions].filter(Boolean).join(" • ") ||
+                          "How to take it was not recorded: ask your doctor"}
                       </span>
                     </div>
                   </div>

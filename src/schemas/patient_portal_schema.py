@@ -195,10 +195,12 @@ class PatientMedicationDetail(BaseModel):
     name: Optional[str] = None
     strength: Optional[str] = None
     dose: Optional[str] = None
-    route: Optional[str] = "Oral"
-    frequency: Optional[str] = "Daily"
-    timing: Optional[str] = "After food"
-    duration: Optional[str] = "Ongoing"
+    # No defaults: a missing value must show as missing, not as an
+    # instruction the doctor never gave.
+    route: Optional[str] = None
+    frequency: Optional[str] = None
+    timing: Optional[str] = None
+    duration: Optional[str] = None
     instructions: Optional[str] = None
     source_consultation_id: Optional[str] = None
     source_consultation_date: Optional[str] = None

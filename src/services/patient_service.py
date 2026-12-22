@@ -58,6 +58,18 @@ DEFAULT_EMERGENCY_ADVISORY = (
     "Please do NOT rely on an AI assistant. Call emergency services immediately (108 or 112 in India) or proceed to the nearest hospital casualty/emergency department right away."
 )
 
+def _doctor_signed_off(consultation: Dict[str, Any]) -> bool:
+    """
+    True only when a doctor signed off the record (approved or amended).
+    Patient-facing views must show nothing else: before sign-off the record is
+    unreviewed AI output. The consultation status is not used: processing used
+    to save "completed" before any review.
+    """
+    rec = consultation.get("medical_record") if isinstance(consultation, dict) else None
+    review = rec.get("doctor_review") if isinstance(rec, dict) else None
+    return isinstance(review, dict) and review.get("decision") in ("approved", "amended")
+
+
 def _follow_up_text(med_rec: Dict[str, Any]) -> Optional[str]:
     """
     Returns the record's follow-up as display text.
@@ -184,8 +196,10 @@ class PatientService:
                 approved_consultation = c
                 break
 
-        # Reference consultation for approved clinical information
-        ref_consultation = approved_consultation or latest_consultation
+        # Reference consultation for approved clinical information: never an
+        # unreviewed record.
+        signed_off = [c for c in all_consultations if self._released_to_patient(c)]
+        ref_consultation = approved_consultation or (signed_off[0] if signed_off else None)
         ref_cid = ref_consultation.get("id") if ref_consultation else latest_cid
 
         if approved_summary and ref_consultation:
@@ -198,7 +212,7 @@ class PatientService:
 
         # Extract medications from approved/completed consultation record
         med_record = ref_consultation.get("medical_record") if ref_consultation else None
-        if med_record and (has_approved_summary or (ref_consultation and ref_consultation.get("status") == "completed")):
+        if med_record and ref_consultation and self._released_to_patient(ref_consultation):
             # Doctor approved medications
             meds = med_record.get("medications") or []
             for idx, m in enumerate(meds):
@@ -208,11 +222,14 @@ class PatientService:
                             medicine_name=m.get("medicine_name") or m.get("name", "Prescribed Medication"),
                             strength=m.get("strength"),
                             dose=m.get("dose") or m.get("dosage"),
-                            route=m.get("route", "Oral"),
-                            frequency=m.get("frequency", "As directed"),
-                            timing=m.get("timing") or m.get("food_timing", "After food"),
-                            duration=m.get("duration", "As prescribed"),
-                            instructions=m.get("instructions") or m.get("doctor_instructions", "Follow doctor's instructions."),
+                            # Missing fields stay empty: a default such as
+                            # "After food" or "Daily" is an instruction the
+                            # doctor never gave.
+                            route=m.get("route"),
+                            frequency=m.get("frequency"),
+                            timing=m.get("timing") or m.get("food_timing"),
+                            duration=m.get("duration"),
+                            instructions=m.get("instructions") or m.get("doctor_instructions"),
                             source_consultation_id=ref_cid,
                             review_status="APPROVED" if has_approved_summary else "REVIEWED"
                         )
@@ -224,8 +241,8 @@ class PatientService:
 
         # Documented symptoms from latest consultations
         documented_symptoms: List[str] = []
-        if latest_consultation and latest_consultation.get("medical_record"):
-            rec = latest_consultation.get("medical_record", {})
+        if ref_consultation and ref_consultation.get("medical_record"):
+            rec = ref_consultation.get("medical_record", {})
             symptoms = rec.get("symptoms") or rec.get("chief_complaints") or []
             if isinstance(symptoms, list):
                 documented_symptoms = [str(s) for s in symptoms[:6]]
@@ -411,7 +428,7 @@ class PatientService:
         med_rec = target_consultation.get("medical_record") or {}
         doctor_status = target_consultation.get("status")
 
-        if not is_approved and doctor_status != "doctor_verified":
+        if not is_approved and not _doctor_signed_off(target_consultation):
             # Must NOT expose unapproved summary
             return LastVisitSummaryResponse(
                 consultation_id=cid,
@@ -623,7 +640,7 @@ class PatientService:
         Ties with patient_recovery_tracking table for personal completion marks.
         Never alters doctor medical JSON.
         """
-        consultations = self._get_patient_consultations(patient_id)
+        consultations = self._get_patient_consultations(patient_id, signed_off_only=True)
         if not consultations:
             return RecoveryPlanResponse(
                 patient_id=patient_id,
@@ -673,7 +690,8 @@ class PatientService:
                 key = f"med_{idx}_{m_name.lower().replace(' ', '_')}"
                 tr = tracked_map.get(key, {})
                 timing_str = f" ({med.get('timing') or 'as directed'})" if med.get("timing") else ""
-                desc = f"{med.get('strength', '')} {med.get('frequency', '')}{timing_str}. {med.get('instructions', '')}".strip()
+                desc = " ".join(str(v) for v in (med.get("strength"), med.get("frequency")) if v) + timing_str
+                desc = (desc.strip() + ". " + (med.get("instructions") or "")).strip(" .") or "Ask your doctor how to take this."
                 plan_items.append(
                     RecoveryPlanItem(
                         task_key=key,
@@ -835,7 +853,7 @@ class PatientService:
         Retrieves doctor-approved medication details with exact dosage, route,
         frequency, and timing instructions.
         """
-        consultations = self._get_patient_consultations(patient_id)
+        consultations = self._get_patient_consultations(patient_id, signed_off_only=True)
         if not consultations:
             return PatientMedicationListResponse(
                 patient_id=patient_id,
@@ -866,7 +884,7 @@ class PatientService:
 
         # Check approval
         approved_summaries = self.summary_repo.list_summaries_for_consultation(cid, approved_only=True)
-        review_status = "APPROVED" if approved_summaries else "REVIEWED"
+        review_status = "APPROVED" if approved_summaries else "REVIEWED"  # signed off either way
 
         med_list: List[PatientMedicationDetail] = []
         for m in med_rec.get("medications", []):
@@ -876,11 +894,13 @@ class PatientService:
                         medicine_name=m.get("medicine_name") or m.get("name", "Prescribed Medication"),
                         strength=m.get("strength"),
                         dose=m.get("dose") or m.get("dosage"),
-                        route=m.get("route", "Oral"),
-                        frequency=m.get("frequency", "Daily"),
-                        timing=m.get("timing") or m.get("food_timing", "After food"),
-                        duration=m.get("duration", "Ongoing"),
-                        instructions=m.get("instructions") or "Follow doctor's instructions.",
+                        # Missing fields stay empty (no invented "Daily",
+                        # "After food" or "Ongoing").
+                        route=m.get("route"),
+                        frequency=m.get("frequency"),
+                        timing=m.get("timing") or m.get("food_timing"),
+                        duration=m.get("duration"),
+                        instructions=m.get("instructions"),
                         source_consultation_id=cid,
                         review_status=review_status
                     )
@@ -1161,7 +1181,7 @@ class PatientService:
                 )
 
         # 2. Gather approved clinical context
-        consultations = self._get_patient_consultations(patient_id)
+        consultations = self._get_patient_consultations(patient_id, signed_off_only=True)
         target_cid = getattr(payload, "consultation_id", None) or getattr(payload, "context_id", None)
         target_consultation = None
         if target_cid:
@@ -1269,22 +1289,36 @@ class PatientService:
                 for m in meds:
                     if isinstance(m, dict):
                         m_name = m.get("medication_name") or m.get("medicine_name") or m.get("medication") or m.get("name", "Medicine")
-                        m_timing = m.get("timing") or m.get("food_timing") or m.get("instructions", "as directed")
-                        m_freq = m.get("frequency", "daily")
-                        m_dose = m.get("strength") or m.get("dose") or m.get("dosage", "")
-                        med_lines.append(f"• **{m_name}** ({m_dose}): Take {m_freq}, {m_timing}.")
+                        m_timing = m.get("timing") or m.get("food_timing") or m.get("instructions")
+                        m_freq = m.get("frequency")
+                        m_dose = m.get("strength") or m.get("dose") or m.get("dosage")
+                        # Only what the doctor recorded; a missing field is said to be missing.
+                        how = ", ".join(v for v in (m_freq, m_timing) if v)
+                        line = f"• **{m_name}**" + (f" ({m_dose})" if m_dose else "")
+                        if how:
+                            line += f": take {how}."
+                        else:
+                            line += (": எப்படி எடுக்க வேண்டும் என்பது பதிவில் இல்லை - மருத்துவரிடம் கேளுங்கள்."
+                                     if is_tamil_request else ": how to take it was not recorded - please ask your doctor.")
+                        med_lines.append(line)
 
                 if is_tamil_request:
                     reply_text = (
                         "உங்கள் மருத்துவர் அங்கீகரித்த மருந்து வழிமுறைகள்:\n"
                         + "\n".join(med_lines) +
-                        "\n\nமருந்துகளை உணவுக்குப் பின் எடுத்துக் கொள்வது வயிற்று உபாதைகளைத் தவிர்க்க உதவும். உங்கள் மருத்துவரின் ஆலோசனையின்றி மருந்தளவை மாற்ற வேண்டாம்."
+                        "\n\nஉங்கள் மருத்துவரின் ஆலோசனையின்றி மருந்தளவை மாற்ற வேண்டாம்."
                     )
                 else:
+                    # The "after food" explanation is added only when the doctor
+                    # said "after food": some medicines (e.g. thyroxine) are
+                    # taken on an empty stomach.
+                    after_food = any("after" in str((m.get("timing") or "")).lower() and "food" in str((m.get("timing") or "")).lower()
+                                     for m in meds if isinstance(m, dict))
                     reply_text = (
                         "Here are the medication instructions approved by your physician:\n\n"
-                        + "\n".join(med_lines) +
-                        "\n\n'After food' means taking your medicine 15 to 30 minutes after completing your meal to minimize stomach discomfort. Please do not stop, skip, or change doses without consulting your doctor."
+                        + "\n".join(med_lines)
+                        + ("\n\n'After food' means taking your medicine soon after a meal." if after_food else "")
+                        + "\n\nPlease do not stop, skip, or change doses without consulting your doctor."
                     )
             else:
                 reply_text = "No approved medication instructions were recorded for this consultation."
@@ -1329,16 +1363,16 @@ class PatientService:
                     f"உங்கள் கடைசி மருத்துவ ஆலோசனை சுருக்கம்:\n\n"
                     f"• காரணம் / நோய் கண்டறிதல்: **{diag}**\n"
                     f"• மருத்துவர் பரிந்துரை: {rec_str}\n"
-                    f"• அடுத்த சந்திப்பு: {med_rec.get('follow_up_date', 'மருத்துவர் அறிவுரைப்படி')}\n\n"
+                    f"• அடுத்த சந்திப்பு: {_follow_up_text(med_rec) or 'பதிவில் இல்லை - மருத்துவரிடம் கேளுங்கள்'}\n\n"
                     "உங்களுக்கு கூடுதல் விவரங்கள் தேவைப்பட்டால் மருத்துவரிடம் நேரடியாக ஆலோசனை பெறவும்."
                 )
             else:
                 reply_text = (
-                    f"Summary of what Dr. Ramanathan discussed during your consultation:\n\n"
+                    f"Summary of what {((med_rec.get('doctor_review') or {}).get('reviewed_by')) or 'your doctor'} discussed during your consultation:\n\n"
                     f"• **Visit Overview / Impression:** {diag}\n"
                     + (f"• **Reported Symptoms Discussed:** {', '.join(sym_list)}\n" if sym_list else "")
                     + f"• **Doctor's Guidance:** {rec_str}\n"
-                    + f"• **Follow-Up:** {med_rec.get('follow_up') or gen_sum.get('when_to_visit_again') or 'As advised by doctor'}\n\n"
+                    + f"• **Follow-Up:** {_follow_up_text(med_rec) or gen_sum.get('when_to_visit_again') or 'not recorded - please ask your doctor'}\n\n"
                     "If you have further clinical questions or experience new symptoms, please consult your physician."
                 )
 
@@ -1346,17 +1380,17 @@ class PatientService:
             # Check if this is asking for something specific not documented
             cited_sections.append("Clinical Record Grounding")
             if is_tamil_request:
+                # Says only what is in the signed-off record; no generic advice.
                 reply_text = (
-                    f"உங்கள் மருத்துவ ஆலோசனையில் உள்ள தகவல்கள்:\n"
-                    f"• கண்டறிதல்: {med_rec.get('diagnosis', 'வழக்கமான பரிசோதனை')}\n"
-                    f"• மருத்துவரின் ஆலோசனை: உங்கள் மருந்துகளை தவறாமல் உட்கொள்ளவும், உணவுக்கட்டுப்பாட்டை பின்பற்றவும்.\n"
-                    "வேறு ஏதேனும் மருந்து மாற்றங்கள் அல்லது சந்தேகங்களுக்கு உங்கள் மருத்துவரை தொடர்பு கொள்ளவும்."
+                    "இந்த கேள்விக்கான பதில் உங்கள் மருத்துவ பதிவில் இல்லை. "
+                    "உங்கள் மருந்துகள், அடுத்த சந்திப்பு அல்லது ஆலோசனை சுருக்கம் பற்றி கேட்கலாம். "
+                    "மற்ற சந்தேகங்களுக்கு உங்கள் மருத்துவரை தொடர்பு கொள்ளவும்."
                 )
             else:
                 reply_text = (
-                    f"Based on your approved medical record for visit on {target_consultation.get('created_at', '')[:10] if target_consultation else 'record'}:\n\n"
-                    f"Your doctor documented: **{med_rec.get('diagnosis', 'Routine evaluation')}** with instructions to follow prescribed dietary restrictions and medication timing. "
-                    "For any proposed changes to your treatment or if you have specific clinical doubts, please check with your attending doctor."
+                    "I can only answer from your doctor's signed-off record, and it does not cover this question. "
+                    "You can ask about your medicines, your follow-up visit or the visit summary. "
+                    "For anything else, please ask your doctor."
                 )
 
         # Store in chat repository
@@ -1476,8 +1510,22 @@ class PatientService:
     # -------------------------------------------------------------------------
     # Helper: retrieve consultations for patient
     # -------------------------------------------------------------------------
-    def _get_patient_consultations(self, patient_id: str) -> List[Dict[str, Any]]:
-        """Retrieves and sorts consultations associated with this patient."""
+    def _released_to_patient(self, consultation: Dict[str, Any]) -> bool:
+        """
+        A record may be shown to its patient once a doctor has signed it off, or
+        has approved the patient summary made from it (summaries can only be
+        generated from a signed-off record).
+        """
+        if _doctor_signed_off(consultation):
+            return True
+        cid = consultation.get("id")
+        return bool(cid and self.summary_repo.list_summaries_for_consultation(cid, approved_only=True))
+
+    def _get_patient_consultations(self, patient_id: str, signed_off_only: bool = False) -> List[Dict[str, Any]]:
+        """
+        Retrieves this patient's consultations, newest first. signed_off_only
+        keeps only records a doctor has signed off (see _doctor_signed_off).
+        """
         # Query consultation repository
         res = self.consultation_repo.list_all(limit=100)
         if isinstance(res, tuple):
@@ -1494,9 +1542,9 @@ class PatientService:
             c_patient = None
             pat_obj = rec.get("patient") if isinstance(rec, dict) else None
             if isinstance(pat_obj, dict):
+                # Matched by ID only. Matching by patient name gave one patient
+                # every record that carried the same name.
                 c_patient = pat_obj.get("patient_id")
-                if not c_patient and pat_obj.get("name") == "Ananya Patel":
-                    c_patient = "PT-89241"
             if not c_patient and isinstance(rec, dict):
                 c_patient = rec.get("patient_id")
             if not c_patient:
@@ -1510,7 +1558,7 @@ class PatientService:
             elif c_patient == patient_id:
                 is_match = True
 
-            if is_match:
+            if is_match and (not signed_off_only or self._released_to_patient(c)):
                 patient_consultations.append(c)
 
         # Sort descending by created_at

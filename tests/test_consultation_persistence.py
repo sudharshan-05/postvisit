@@ -132,7 +132,8 @@ def test_api_process_and_retrieve_flow():
         assert "consultation_id" in post_data
         cid = post_data["consultation_id"]
         assert cid is not None
-        assert post_data["status"] == "completed"
+        # Processed but not signed off: only the doctor's review makes it "completed".
+        assert post_data["status"] == "pending_doctor_review"
         assert post_data["media_storage_path"] is not None
 
         # Retrieve by ID
@@ -141,7 +142,7 @@ def test_api_process_and_retrieve_flow():
         get_data = get_resp.json()
 
         assert get_data["consultation_id"] == cid
-        assert get_data["status"] == "completed"
+        assert get_data["status"] == "pending_doctor_review"
         assert get_data["input"]["filename"] == "consultation_flow.mp4"
         assert len(get_data["transcript"]) == 2
         assert get_data["medical_record"]["medications"][0]["name"] == "Paracetamol"

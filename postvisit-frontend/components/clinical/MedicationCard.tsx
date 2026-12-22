@@ -46,11 +46,11 @@ export function MedicationCard({
                     {medName} {doseStr}
                   </span>
                   <span className="rounded-md bg-[#E7F5F1] px-2 py-0.5 text-[10px] font-semibold text-[#123B35]">
-                    {med.route || "Oral"} • {med.frequency || "As directed"}
+                    {[med.route, med.frequency].filter(Boolean).join(" • ") || "Frequency not recorded"}
                   </span>
                 </div>
                 <p className="text-xs text-[#5F736F] leading-relaxed">
-                  Timing: {med.timing || "After meals"} {med.duration ? `• Duration: ${med.duration}` : ""}
+                  Timing: {med.timing || "not recorded"} {med.duration ? `• Duration: ${med.duration}` : ""}
                 </p>
                 {med.instructions && (
                   <p className="text-[11px] text-[#0D9488] bg-white p-2 rounded-lg border border-[#E3ECE9]">

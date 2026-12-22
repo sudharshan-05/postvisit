@@ -456,7 +456,7 @@ export function DoctorEHRView({ patientId, consultationId, onSelectVisit }: Doct
                       </td>
                       <td className="px-4 py-3.5 text-[#5F736F]">{m.frequency || "—"}</td>
                       <td className="px-4 py-3.5 text-[#5F736F]">{m.timing || "—"}</td>
-                      <td className="px-4 py-3.5 text-[#5F736F]">{m.duration || "Ongoing"}</td>
+                      <td className="px-4 py-3.5 text-[#5F736F]">{m.duration || "—"}</td>
                       <td className="px-4 py-3.5">
                         <span className="rounded-full bg-[#E7F5F1] px-2.5 py-0.5 text-[10px] font-semibold text-[#123B35]">
                           {m.review_status || m.approval_status || "Approved"}
