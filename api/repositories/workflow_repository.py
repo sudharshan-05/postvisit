@@ -236,7 +236,11 @@ class WorkflowRepository:
         max_attempts: int = 3,
         input_reference: Optional[Dict[str, Any]] = None
     ) -> Dict[str, Any]:
-        """Initializes a workflow step record with status 'pending'."""
+        """
+        Records a step as 'running' with its start time. The orchestrator creates
+        a step only when it starts it; recording it as 'pending' left started_at
+        empty and hid a step interrupted mid-way from crash recovery.
+        """
         step_id = str(uuid.uuid4())
         now_iso = datetime.now(timezone.utc).isoformat()
         row = {
@@ -244,10 +248,10 @@ class WorkflowRepository:
             "workflow_run_id": workflow_run_id,
             "step_name": step_name,
             "step_type": step_type,
-            "status": "pending",
+            "status": "running",
             "attempt": 1,
             "max_attempts": max_attempts,
-            "started_at": None,
+            "started_at": now_iso,
             "completed_at": None,
             "error": None,
             "input_reference": input_reference or {},

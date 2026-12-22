@@ -584,22 +584,29 @@ class WorkflowOrchestrator:
             if current_status in (WorkflowState.FAILED.value, WorkflowState.NEEDS_REVIEW.value, WorkflowState.COMPLETED.value):
                 continue
 
-            # Determine where the failure occurred
+            # The API runs one process and its worker threads; at startup none of
+            # its jobs are running, so every active run belongs to a process that
+            # stopped. Before, a run was recovered only if its last step was
+            # 'failed' or 'running': one stopped between steps (last step
+            # 'completed') or before steps were marked running stayed
+            # "processing" forever.
             last_step = steps[-1] if steps else None
-            if not last_step or last_step.get("status") in ("failed", "running"):
-                # Mark run as needs_review or retry
-                self.workflow_repo.update_workflow_run_status(
-                    workflow_run_id=run_id,
-                    status=WorkflowState.NEEDS_REVIEW.value,
-                    error_code="WORKER_RESTARTED",
-                    error_message="Worker was restarted while this workflow was in progress."
-                )
-                self.consultation_repo.update_failed(
-                    consultation_id=consultation_id,
-                    error_code="WORKER_RESTARTED",
-                    error_message="Processing was interrupted by worker restart. Needs review."
-                )
-                recovered_count += 1
+            if last_step and last_step.get("status") in ("pending", "running", "retrying"):
+                self.workflow_repo.update_workflow_step(
+                    step_id=last_step["id"], status="failed",
+                    error="Interrupted: the worker stopped while this step was running.")
+            self.workflow_repo.update_workflow_run_status(
+                workflow_run_id=run_id,
+                status=WorkflowState.NEEDS_REVIEW.value,
+                error_code="WORKER_RESTARTED",
+                error_message="Worker was restarted while this workflow was in progress."
+            )
+            self.consultation_repo.update_failed(
+                consultation_id=consultation_id,
+                error_code="WORKER_RESTARTED",
+                error_message="Processing was interrupted by worker restart. Needs review."
+            )
+            recovered_count += 1
 
         return recovered_count
 

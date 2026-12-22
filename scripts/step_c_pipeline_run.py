@@ -81,8 +81,8 @@ class Run:
 def step_durations(history):
     out = []
     for s in (history or {}).get("steps", []):
-        # The orchestrator never marks steps "running", so started_at stays null.
-        # Steps are created when they start, so created_at is the start time.
+        # Older runs (before steps were marked "running") have no started_at;
+        # steps are created when they start, so created_at is the start time.
         a = parse_ts(s.get("started_at") or s.get("created_at"))
         b = parse_ts(s.get("completed_at"))
         out.append({
