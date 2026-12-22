@@ -396,15 +396,17 @@ def diarize_and_transcribe(
     # consultations use Whisper (src/asr_english.py); Indian languages use IndicConformer.
     is_english = (language or "").lower().startswith("en")
     if is_english:
-        from src.asr_english import transcribe_english
+        # One Whisper pass over the whole recording, words mapped to turns by time.
+        from src.asr_english import assign_words_to_turns, transcribe_english_words
+        english_texts = assign_words_to_turns(transcribe_english_words(wav), merged_turns)
     else:
         model = get_model()
     transcribed_turns = []
 
-    for turn in merged_turns:
+    for idx, turn in enumerate(merged_turns):
         seg_audio = turn["audio"]
         if is_english:
-            text = transcribe_english(seg_audio)
+            text = english_texts[idx]
         else:
             with torch.no_grad():
                 output = model(seg_audio, language, decoding=strategy)

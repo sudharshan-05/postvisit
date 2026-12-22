@@ -57,10 +57,13 @@ def test_english_turns_use_whisper_not_indicconformer(monkeypatch):
     import src.diarization as diar
 
     calls = []
-    monkeypatch.setattr(asr_en, "transcribe_english", lambda audio, **kw: calls.append(1) or "take paracetamol")
+    # One Whisper pass per recording (not per turn); words come back with times.
+    monkeypatch.setattr(asr_en, "transcribe_english_words",
+                        lambda audio, **kw: calls.append(1) or [{"start": 0.5, "end": 0.9, "word": "take"},
+                                                                 {"start": 1.0, "end": 1.6, "word": "paracetamol"}])
     monkeypatch.setattr(diar, "get_model", lambda: pytest.fail("IndicConformer must not run for English"))
     t = np.linspace(0, 30, 16000 * 3)
     wav = torch.tensor(0.3 * np.sin(2 * np.pi * 220 * t), dtype=torch.float32).unsqueeze(0)
     res = diar.diarize_and_transcribe(wav, sample_rate=16000, language="en")
-    assert calls, "Whisper was not called"
+    assert calls == [1], "Whisper must run exactly once per recording"
     assert "paracetamol" in res["combined_transcript"]
