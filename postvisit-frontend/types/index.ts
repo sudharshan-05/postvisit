@@ -285,6 +285,8 @@ export interface AskAIResponse {
   session_id?: string;
   safety_disclaimer?: string;
   grounded_sources?: string[];
+  /** Parts of the doctor-approved record the answer used (patient chat). */
+  cited_sections?: string[];
 }
 
 export interface ChatMessage {
@@ -297,6 +299,8 @@ export interface ChatMessage {
   data?: AskAIResponse;
   disclaimer?: string;
   isError?: boolean;
+  /** Parts of the doctor-approved record an assistant answer used. */
+  sources?: string[];
 }
 
 export interface PatientProfileResponse {

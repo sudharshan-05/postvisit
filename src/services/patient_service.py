@@ -21,6 +21,7 @@ from typing import Dict, Any, List, Optional
 from api.repositories.patient_repository import PatientRepository, get_patient_repository
 from api.repositories.consultation_repository import ConsultationRepository, get_consultation_repository
 from api.repositories.summary_repository import SummaryRepository, get_summary_repository
+from src.services.summary_chat import answer_from_summary, effective_summary
 from src.schemas.patient_portal_schema import (
     PatientProfileResponse,
     PatientHealthMetricItem,
@@ -206,9 +207,10 @@ class PatientService:
         ref_cid = ref_consultation.get("id") if ref_consultation else latest_cid
 
         if approved_summary and ref_consultation:
-            gen = approved_summary.get("generated_summary", {})
+            gen = effective_summary(approved_summary)  # the doctor's amended version if amended
             latest_summary_text = (
-                gen.get("brief_summary")
+                gen.get("overview")
+                or gen.get("brief_summary")
                 or gen.get("core_findings")
                 or (ref_consultation.get("medical_record", {}).get("patient_summary") if ref_consultation else None)
             )
@@ -455,7 +457,7 @@ class PatientService:
 
         # If approved, assemble 14 sections from approved clinical record
         approved_summary = approved_summaries[0] if approved_summaries else None
-        gen_summary = approved_summary.get("generated_summary", {}) if approved_summary else {}
+        gen_summary = effective_summary(approved_summary)  # the doctor's amended version if amended
 
         # 1. Date
         c_date = target_consultation.get("created_at", "")
@@ -1201,7 +1203,8 @@ class PatientService:
         # Fetch approved summaries
         approved_summaries = self.summary_repo.list_summaries_for_consultation(cid, approved_only=True) if cid else []
         approved_summary = approved_summaries[0] if approved_summaries else None
-        gen_sum = approved_summary.get("generated_summary", {}) if approved_summary else {}
+        # The summary as the doctor released it: amended text if the doctor amended it.
+        gen_sum = effective_summary(approved_summary)
 
         # Fetch lab reports
         lab_reports = self.patient_repo.list_lab_reports(patient_id, limit=3)
@@ -1224,7 +1227,24 @@ class PatientService:
             "next visit", "visit again", "when should i come", "when to come"
         ])
 
-        if is_dosage_change_query:
+        # The language model answers from the approved summary and record; its answer is
+        # checked against them before it is shown (src/services/summary_chat.py).
+        chat_language = "ta" if is_tamil_request else "en"
+        llm_result = None
+        if user_msg and not is_dosage_change_query and (gen_sum or med_rec):
+            llm_result = answer_from_summary(
+                user_msg, chat_language, gen_sum, med_rec,
+                doctor=(med_rec.get("doctor_review") or {}).get("reviewed_by"))
+        # Blood pressure readings and lab reports are portal data, not part of the summary.
+        portal_data_query = any(k in lower_msg for k in ("trend", "pressure", "bp", "lab", "hba1c", "glucose", "report"))
+        use_llm = bool(llm_result and not llm_result.get("withheld")
+                       and (llm_result.get("answered_from_record") or not portal_data_query))
+
+        if use_llm:
+            reply_text = llm_result["answer"]
+            cited_sections.extend(llm_result.get("section_titles") or ["Doctor-approved record"])
+
+        elif is_dosage_change_query:
             cited_sections.append("Medication Safety Guardrail")
             if is_tamil_request:
                 reply_text = (
@@ -1413,11 +1433,17 @@ class PatientService:
             context_type=payload.context_type
         )
 
+        # Questions the approved summary can answer.
         suggested = [
-            "Explain my medication timing in detail.",
-            "What should I do if I miss a dose?",
-            "Explain my lab report values.",
-            "Explain my last visit in Tamil."
+            "எனது மருந்துகளை எப்போது எடுக்க வேண்டும்?",
+            "மருத்துவர் என்ன சோதனைகளை பரிந்துரைத்தார்?",
+            "எனது அடுத்த வருகை எப்போது?",
+            "எந்த அறிகுறிகள் வந்தால் உடனே மருத்துவரை அணுக வேண்டும்?",
+        ] if is_tamil_request else [
+            "When should I take my medicines?",
+            "What tests did the doctor order?",
+            "When is my next visit?",
+            "Which warning signs mean I should see a doctor at once?",
         ]
 
         return PatientChatResponse(
@@ -1426,10 +1452,14 @@ class PatientService:
             context_used={
                 "consultation_id": cid,
                 "diagnosis": med_rec.get("diagnosis"),
-                "context_type": payload.context_type
+                "context_type": payload.context_type,
+                "answered_by": "language_model" if use_llm else "fixed_answers",
+                "llm_provider": (llm_result or {}).get("provider") if use_llm else None,
+                "answer_withheld_by_checks": (llm_result or {}).get("problems") if llm_result else None,
             },
             cited_sections=cited_sections,
-            suggested_followups=suggested
+            suggested_followups=suggested,
+            session_id=session_id,
         )
 
     # -------------------------------------------------------------------------

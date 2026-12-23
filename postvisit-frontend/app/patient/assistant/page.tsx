@@ -31,7 +31,8 @@ export default function PatientAssistantPage() {
         if (mounted && res?.messages && res.messages.length > 0) {
           const loaded: ChatMessage[] = res.messages.map((m: any, idx: number) => ({
             id: m.id || `hist-${idx}-${Date.now()}`,
-            role: m.role === "user" ? "user" : "assistant",
+            // The API saves the patient's own messages with role "patient".
+            role: m.role === "user" || m.role === "patient" ? "user" : "assistant",
             content: m.content || m.text || m.message || "",
             createdAt: m.created_at || new Date().toISOString(),
           }));
@@ -91,6 +92,7 @@ export default function PatientAssistantPage() {
         content: res.answer || "Clinical response received.",
         createdAt: new Date().toISOString(),
         disclaimer: res.safety_disclaimer,
+        sources: res.cited_sections,
       };
       setMessages((prev) => [...prev, aiMsg]);
     } catch (err: any) {
@@ -130,7 +132,7 @@ export default function PatientAssistantPage() {
         ]
       : [
           "When should I take my Metformin 500mg?",
-          "What diet changes did Dr. Ramanathan recommend?",
+          "What did the doctor say about diet?",
           "When is my next follow-up appointment?",
           "Can I take my medicine on an empty stomach?",
         ];
@@ -204,7 +206,14 @@ export default function PatientAssistantPage() {
                     </button>
                   </div>
                 ) : (
-                  m.content
+                  <span className="whitespace-pre-line">{m.content}</span>
+                )}
+
+                {m.role === "assistant" && !m.isError && m.sources && m.sources.length > 0 && (
+                  <p className="text-[10px] text-[#0F766E] mt-2 font-medium">
+                    {language === "ta" ? "ஆதாரம்: " : "Based on: "}
+                    {m.sources.join(", ")}
+                  </p>
                 )}
 
                 {m.disclaimer && (
