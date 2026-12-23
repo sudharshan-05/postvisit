@@ -108,6 +108,10 @@ def main():
     ap.add_argument("--doctor-rename", action="append", default=[], metavar="HEARD=NAME",
                     help="At sign-off, type NAME for a flagged medicine heard as HEARD (as the doctor does "
                          "in the panel's name box); HEARD is the name, or 'unnamed-N' for a dose with no name")
+    ap.add_argument("--doctor-edit", action="append", default=[], metavar="NAME.FIELD=VALUE",
+                    help="When a flag asks about FIELD (strength, frequency, timing, duration) of medicine NAME, "
+                         "correct it to VALUE (empty = 'not said'), as the doctor does in the panel; "
+                         "e.g. 'amlodipine.strength=5 mg'")
     ap.add_argument("--out-dir", default=str(ROOT / "reports" / "step_c"),
                     help="Where the report goes (reports/private for the owner's own recordings)")
     args = ap.parse_args()
@@ -117,6 +121,14 @@ def main():
         if not heard.strip() or not name.strip():
             sys.exit(f"--doctor-rename needs HEARD=NAME, got {item!r}")
         renames[re.sub(r"[^a-z0-9]+", "-", heard.lower()).strip("-")] = name.strip()
+
+    edits = {}
+    for item in args.doctor_edit:
+        target, _, val = item.partition("=")
+        med, _, field = target.partition(".")
+        if not med.strip() or field not in ("strength", "frequency", "timing", "duration"):
+            sys.exit(f"--doctor-edit needs NAME.FIELD=VALUE with FIELD strength/frequency/timing/duration, got {item!r}")
+        edits[(re.sub(r"[^a-z0-9]+", "-", med.lower()).strip("-"), field)] = val.strip() or None
 
     audio = Path(args.audio)
     if not os.getenv("SUPABASE_JWT_SECRET"):
@@ -206,52 +218,89 @@ def main():
         # --- 3. Doctor sign-off ---
         # Does what a doctor does in the sign-off panel (RecordSignOff.tsx): for a
         # misheard name, type the name given with --doctor-rename, or else pick the
-        # suggested medicine; confirm every other flag.
+        # suggested medicine; for a flag about a field named in --doctor-edit, correct
+        # the field; acknowledge transcript warnings; confirm every other flag. The
+        # server re-checks what is sent and may answer 409 with new flags (e.g. the
+        # usual-dose check on a renamed medicine); those get the same treatment.
         # Automated here for the test run; every decision is written to the report.
         record = (report["stages"]["worker"].get("medical_record") or {})
         record = dict(record) if isinstance(record, dict) else {}
         meds = [dict(m) for m in record.get("medications") or []]
+        original = [dict(m) for m in meds]
         confirmed, decisions, drop = [], [], set()
-        for f in record.get("unsupported_items") or []:
-            idx = f.get("medication_index")
-            typed = renames.get(f["id"].split(":")[0]) if f.get("check") == "spelling" else None
-            if (f.get("check") == "spelling" and not f.get("medication_name") and not typed
-                    and idx is not None and idx < len(meds)):
-                # A dose with no name cannot be confirmed; with no name to type, the doctor removes it.
-                decisions.append({"flag": f["id"], "action": "removed (no name given)",
-                                  "was": meds[idx].get("source_text")})
-                drop.add(idx)
-            elif typed and idx is not None and idx < len(meds):
-                decisions.append({"flag": f["id"], "action": f"typed name {typed}", "was": meds[idx].get("name")})
-                meds[idx]["name"] = typed
-                confirmed.append(re.sub(r"[^a-z0-9]+", "-", typed.lower()).strip("-") + ":name")
-            elif f.get("check") == "spelling" and f.get("suggestions") and idx is not None and idx < len(meds):
-                new = f["suggestions"][0]
-                decisions.append({"flag": f["id"], "action": f"use suggestion {new}", "was": meds[idx].get("name")})
-                meds[idx]["name"] = new
-                confirmed.append(re.sub(r"[^a-z0-9]+", "-", new.lower()).strip("-") + ":name")
-            else:
-                decisions.append({"flag": f["id"], "action": "confirmed as correct"})
-                confirmed.append(f["id"])
-        record["medications"] = [m for i, m in enumerate(meds) if i not in drop]
+        field_of = {"strength": "strength", "dose_range": "strength", "duration": "duration",
+                    "frequency": "frequency", "timing": "timing"}
+        key_of = lambda name: re.sub(r"[^a-z0-9]+", "-", (name or "").lower()).strip("-")
+
+        def decide(flags):
+            for f in flags:
+                idx = f.get("medication_index")
+                ok_idx = idx is not None and idx < len(meds)
+                typed = renames.get(f["id"].split(":")[0]) if f.get("check") == "spelling" else None
+                field = field_of.get(f.get("check"))
+                edit_key = (key_of(meds[idx].get("name")), field) if ok_idx and field else None
+                if f.get("check") == "spelling" and not f.get("medication_name") and not typed and ok_idx:
+                    # A dose with no name cannot be confirmed; with no name to type, the doctor removes it.
+                    decisions.append({"flag": f["id"], "action": "removed (no name given)",
+                                      "was": meds[idx].get("source_text")})
+                    drop.add(idx)
+                elif typed and ok_idx:
+                    decisions.append({"flag": f["id"], "action": f"typed name {typed}", "was": meds[idx].get("name")})
+                    meds[idx]["name"] = typed
+                    confirmed.append(key_of(typed) + ":name")
+                elif f.get("check") == "spelling" and f.get("suggestions") and ok_idx:
+                    new = f["suggestions"][0]
+                    decisions.append({"flag": f["id"], "action": f"use suggestion {new}", "was": meds[idx].get("name")})
+                    meds[idx]["name"] = new
+                    confirmed.append(key_of(new) + ":name")
+                elif edit_key in edits:
+                    new = edits[edit_key]
+                    decisions.append({"flag": f["id"], "action": f"corrected {field} to {new!r}",
+                                      "was": meds[idx].get(field)})
+                    meds[idx][field] = new
+                    if field in ("strength", "duration"):
+                        confirmed.append(f"{key_of(meds[idx].get('name'))}:{field}")
+                else:
+                    decisions.append({"flag": f["id"], "action": "confirmed as correct"})
+                    confirmed.append(f["id"])
+
+        def body_now():
+            sent = []
+            for i, m in enumerate(meds):
+                if i in drop:
+                    continue
+                changed = {k: {"from": original[i].get(k), "to": m.get(k)}
+                           for k in ("name", "strength", "frequency", "timing", "duration")
+                           if (original[i].get(k) or None) != (m.get(k) or None)}
+                sent.append({**m, "doctor_edits": changed} if changed else m)
+            return {"decision": "amended" if decisions else "approved",
+                    "notes": "Step C test run (automated sign-off).",
+                    "corrected_medical_record": {**record, "medications": sent},
+                    "confirmed_unsupported_item_ids": confirmed}
+
+        decide(record.get("unsupported_items") or [])
+        for c in record.get("transcript_checks") or []:
+            if c.get("severity") == "warning":
+                decisions.append({"flag": c["id"], "action": "acknowledged transcript warning", "was": c["message"]})
+                confirmed.append(c["id"])
         sc, body, dt = run.call("doctor_signoff", "POST", f"/api/v1/consultations/{cid}/review", headers=H_DR,
-                                expect=(200, 409),
-                                json={"decision": "amended" if decisions else "approved",
-                                      "notes": "Step C test run (automated sign-off).",
-                                      "corrected_medical_record": record,
-                                      "confirmed_unsupported_item_ids": confirmed})
-        if sc == 409 and isinstance(body, dict):
-            # Flags the server found on the corrected record (e.g. strength of a renamed
-            # medicine): confirm them once, as the panel shows them after a 409.
-            more = [f["id"] for f in (body.get("error") or {}).get("unsupported_items") or []]
-            decisions += [{"flag": i, "action": "confirmed after 409"} for i in more]
-            sc, body, dt = run.call("doctor_signoff_retry", "POST", f"/api/v1/consultations/{cid}/review",
-                                    headers=H_DR, json={"decision": "amended",
-                                                        "notes": "Step C test run (automated sign-off).",
-                                                        "corrected_medical_record": record,
-                                                        "confirmed_unsupported_item_ids": confirmed + more})
+                                expect=(200, 409), json=body_now())
+        first_response = body
+        for attempt in (1, 2):
+            if sc != 409 or not isinstance(body, dict):
+                break
+            err = body.get("error") or {}
+            decide(err.get("unsupported_items") or [])
+            for c in err.get("transcript_checks") or []:
+                decisions.append({"flag": c["id"], "action": "acknowledged after 409"})
+                confirmed.append(c["id"])
+            sc, body, dt = run.call(f"doctor_signoff_retry{attempt}", "POST", f"/api/v1/consultations/{cid}/review",
+                                    headers=H_DR, expect=(200, 409), json=body_now())
+        if sc == 409:
+            run.failures.append({"stage": "doctor_signoff", "status": 409, "body": body})
         report["stages"]["doctor_signoff"] = {"http_status": sc, "seconds": dt, "response": body,
-                                              "flag_decisions": decisions}
+                                              "first_response": first_response, "flag_decisions": decisions,
+                                              "transcript_checks": record.get("transcript_checks") or []}
 
         # --- 4. Patient summary (LLM). The API refuses this until the record is doctor-approved. ---
         sc, summ, dt = run.call("generate_summary", "POST", f"/api/v1/consultations/{cid}/summaries",

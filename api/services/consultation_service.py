@@ -49,17 +49,44 @@ from api.schemas.workflow import (
 from src.medical_schema import MedicationItem, TestItem, FollowUpItem
 from src.tools.clinical_tools import SaveDoctorReviewTool
 from src.guardrails.dose_coverage import medication_flags
+from src.guardrails.transcript_checks import unacknowledged
 
 
 class UnresolvedSafetyFlags(ValueError):
-    """Sign-off refused: medications not grounded in the transcript are neither removed nor confirmed."""
+    """Sign-off refused: flagged medications are neither removed, corrected nor confirmed, or
+    transcript warnings are not acknowledged."""
 
-    def __init__(self, flags: List[Dict[str, Any]]):
+    def __init__(self, flags: List[Dict[str, Any]], transcript_checks: Optional[List[Dict[str, Any]]] = None):
         self.flags = flags
-        super().__init__(
-            f"{len(flags)} medication item(s) are not supported by the transcript. Remove or correct "
-            "them, or confirm each one by id in confirmed_unsupported_item_ids."
-        )
+        self.transcript_checks = transcript_checks or []
+        parts = []
+        if flags:
+            parts.append(f"{len(flags)} flagged medication item(s) need a decision: correct or remove them, or "
+                         "confirm each one by id in confirmed_unsupported_item_ids")
+        if self.transcript_checks:
+            parts.append(f"{len(self.transcript_checks)} transcript warning(s) need acknowledging by id in "
+                         "confirmed_unsupported_item_ids")
+        super().__init__("; ".join(parts) + ".")
+
+
+_EDITABLE_FIELDS = ("name", "strength", "frequency", "timing", "duration")
+
+
+def _doctor_corrections(meds: List[Dict[str, Any]], doctor_name: str) -> List[Dict[str, Any]]:
+    """Audit list of the fields the doctor changed at sign-off, from each medication's
+    'doctor_edits' ({field: {"from": ..., "to": ...}}, sent by the sign-off panel)."""
+    out = []
+    for i, med in enumerate(meds):
+        edits = med.get("doctor_edits")
+        if not isinstance(edits, dict):
+            continue
+        for field, change in edits.items():
+            if field not in _EDITABLE_FIELDS or not isinstance(change, dict):
+                continue
+            # The record holds the final value; 'to' is taken from it, not from the client.
+            out.append({"medication_index": i, "medication_name": med.get("name"), "field": field,
+                        "from": change.get("from"), "to": med.get(field), "corrected_by": doctor_name})
+    return out
 from src.tools.base import ToolContext
 
 logger = logging.getLogger("postvisit.services.consultation")
@@ -326,6 +353,9 @@ class ConsultationService:
                 extraction_provenance=raw_med.get("extraction_provenance"),
                 unsupported_items=raw_med.get("unsupported_items") or [],
                 doctor_confirmed_items=raw_med.get("doctor_confirmed_items") or [],
+                transcript_checks=raw_med.get("transcript_checks") or [],
+                transcript_checks_acknowledged=raw_med.get("transcript_checks_acknowledged") or [],
+                doctor_corrections=raw_med.get("doctor_corrections") or [],
                 requires_doctor_review=requires_review
             )
 
@@ -447,10 +477,20 @@ class ConsultationService:
         # unnamed medicine. The doctor types the name or removes it.
         unresolved = [f for f in flags
                       if f["id"] not in confirmed or (f["check"] == "spelling" and not f.get("medication_name"))]
-        if unresolved:
-            raise UnresolvedSafetyFlags(unresolved)
+        # Transcript warnings found after speech recognition are stored with the
+        # record by the workflow; the client cannot drop them by sending a record without them.
+        transcript_checks = (stored.get("medical_record") or {}).get("transcript_checks") or []
+        open_checks = unacknowledged(transcript_checks, confirmed)
+        if unresolved or open_checks:
+            raise UnresolvedSafetyFlags(unresolved, open_checks)
         final_record["unsupported_items"] = flags
         final_record["doctor_confirmed_items"] = [{**f, "confirmed_by": doctor_name} for f in flags]
+        final_record["transcript_checks"] = transcript_checks
+        final_record["transcript_checks_acknowledged"] = [
+            {"id": c["id"], "acknowledged_by": doctor_name} for c in transcript_checks if c.get("severity") == "warning"]
+        meds = final_record.get("medications") or []
+        final_record["doctor_corrections"] = _doctor_corrections(meds, doctor_name)
+        final_record["medications"] = [{k: v for k, v in m.items() if k != "doctor_edits"} for m in meds]
         corrected_medical_record = final_record
 
         tool = SaveDoctorReviewTool()

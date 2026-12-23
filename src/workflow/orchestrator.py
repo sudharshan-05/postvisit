@@ -331,10 +331,20 @@ class WorkflowOrchestrator:
             )
             return {"status": target_status.lower(), "error": transcript_guard_res.message}
 
+        # Irregularities that do not stop the workflow but must reach the doctor
+        # (src/guardrails/transcript_checks.py); stored with the record below.
+        from src.guardrails.transcript_checks import check_transcript
+        context.transcript_checks = check_transcript(
+            context.transcript_turns, language=language, audio_seconds=context.duration_seconds)
+        if context.transcript_checks:
+            logger.warning(f"Transcript checks for [{consultation_id}]: "
+                           f"{[c['kind'] for c in context.transcript_checks]}")
+
         self.workflow_repo.update_workflow_step(
             step_id=step_val_trans["id"],
             status="completed",
-            output_reference=transcript_guard_res.details
+            output_reference={**(transcript_guard_res.details or {}),
+                              "irregularities": [c["kind"] for c in context.transcript_checks]}
         )
 
         # -------------------------------------------------------------
@@ -484,6 +494,9 @@ class WorkflowOrchestrator:
             }
             for t in context.transcript_turns
         ]
+
+        if context.medical_record is not None:
+            context.medical_record["transcript_checks"] = context.transcript_checks
 
         # Update Supabase consultation record
         self.consultation_repo.update_completed(

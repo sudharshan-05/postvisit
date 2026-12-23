@@ -191,6 +191,7 @@ def duration_flags(medications: List[Dict[str, Any]], transcript: str) -> List[D
             flags.append({
                 "id": f"{re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')}:duration",
                 "medication_index": idx, "medication_name": name, "check": "duration",
+                "value": medications[idx].get("duration"),
                 "reason": f"'{medications[idx].get('duration')}' is said once in the recording, right after "
                           f"{after}. Check whether it applies to {name}.",
             })
@@ -198,5 +199,8 @@ def duration_flags(medications: List[Dict[str, Any]], transcript: str) -> List[D
 
 
 def medication_flags(medications: List[Dict[str, Any]], transcript: str) -> List[Dict[str, Any]]:
-    """Every sign-off flag for a medication list: grounding checks plus duration ownership."""
-    return check_medications(medications, transcript) + duration_flags(medications, transcript)
+    """Every sign-off flag for a medication list: grounding checks, duration ownership,
+    and the usual-dose check (src/guardrails/dose_range.py)."""
+    from src.guardrails.dose_range import dose_range_flags
+    return (check_medications(medications, transcript) + duration_flags(medications, transcript)
+            + dose_range_flags(medications))

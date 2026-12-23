@@ -221,7 +221,21 @@ def test_a_dose_without_a_medicine_name_blocks_signoff():
     r = client.post(f"/api/v1/consultations/{cid}/review", headers=DOCTOR,
                     json={"decision": "amended", "corrected_medical_record": named,
                           "confirmed_unsupported_item_ids": ["amlodipine:name"]})
+    # Named, the misheard "500 mg" is 50 times the usual Amlodipine dose: the usual-dose
+    # check runs on the doctor's version too, and suggests the likely value.
+    assert r.status_code == 409
+    open_flags = r.json()["error"]["unsupported_items"]
+    assert [(f["id"], f["suggestions"]) for f in open_flags] == [("amlodipine:dose_range", ["5 mg"])]
+    # The doctor corrects the strength; 5 is not in the sentence, which the doctor confirms.
+    fixed = {**record, "medications": [{**unnamed, "name": "Amlodipine", "strength": "5 mg",
+                                         "doctor_edits": {"strength": {"from": "500 mg", "to": "5 mg"}}}]}
+    r = client.post(f"/api/v1/consultations/{cid}/review", headers=DOCTOR,
+                    json={"decision": "amended", "corrected_medical_record": fixed,
+                          "confirmed_unsupported_item_ids": ["amlodipine:name", "amlodipine:strength"]})
     assert r.status_code == 200, r.text
+    saved = get_consultation_repository().get_by_id(cid)["medical_record"]
+    assert saved["medications"][0]["strength"] == "5 mg" and "doctor_edits" not in saved["medications"][0]
+    assert [(c["field"], c["from"], c["to"]) for c in saved["doctor_corrections"]] == [("strength", "500 mg", "5 mg")]
 
 
 def test_unknown_name_blocks_without_a_guess():

@@ -145,6 +145,20 @@ class MedicalExtraction(BaseModel):
         description="Flagged items the signing doctor explicitly confirmed (audit trail)."
     )
 
+    transcript_checks: List[Dict[str, Any]] = Field(
+        default_factory=list,
+        description="Irregularities found in the transcript after speech recognition; warnings need the "
+                    "doctor's acknowledgement at sign-off (src/guardrails/transcript_checks.py)."
+    )
+    transcript_checks_acknowledged: List[Dict[str, Any]] = Field(
+        default_factory=list,
+        description="Transcript warnings the signing doctor acknowledged (audit trail)."
+    )
+    doctor_corrections: List[Dict[str, Any]] = Field(
+        default_factory=list,
+        description="Fields the signing doctor changed at sign-off: field, from, to, corrected_by (audit trail)."
+    )
+
     def to_dict(self) -> Dict[str, Any]:
         """Returns standard python dict with None/null values preserved."""
         return self.model_dump()

@@ -75,6 +75,7 @@ class PipelineService:
         Returns a strictly validated ConsultationResponse preserving evidence attribution.
         """
         from src.postvisit_pipeline import run_pipeline
+        from src.guardrails.transcript_checks import check_transcript
 
         consultation_id = f"PV-{uuid.uuid4().hex[:8].upper()}"
         logger.info(f"Consultation processing started [consultation_id={consultation_id}]")
@@ -156,6 +157,9 @@ class PipelineService:
             extraction_provenance=med_info.get("extraction_provenance"),
             unsupported_items=med_info.get("unsupported_items") or [],
             doctor_confirmed_items=med_info.get("doctor_confirmed_items") or [],
+            # Same transcript checks as the background workflow (src/workflow/orchestrator.py).
+            transcript_checks=check_transcript(raw_turns, language=language,
+                                               audio_seconds=pipeline_output.get("duration_seconds") or pipeline_output.get("duration_sec")),
             requires_doctor_review=med_info.get("requires_doctor_review", True)
         )
 

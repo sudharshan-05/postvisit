@@ -50,6 +50,8 @@ class WorkflowContext(BaseModel):
     transcript_turns: List[Dict[str, Any]] = Field(default_factory=list)
     speaker_labelled_transcript: str = ""
     combined_transcript: str = ""
+    # Irregularities found after speech recognition (src/guardrails/transcript_checks.py).
+    transcript_checks: List[Dict[str, Any]] = Field(default_factory=list)
     medical_record: Optional[Dict[str, Any]] = None
     validation_result: Optional[Dict[str, Any]] = None
     doctor_verification: Optional[Dict[str, Any]] = None

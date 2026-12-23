@@ -242,5 +242,6 @@ def check_medications(medications: List[Dict[str, Any]], transcript: str) -> Lis
             flag("name", f"'{name}' is not said in its supporting sentence. The name may be misheard or invented.")
         num = _strength_number(med.get("strength"))
         if num is not None and num not in numbers_in(evidence):
-            flag("strength", f"{label}: strength '{med.get('strength')}' is not said in its supporting sentence.")
+            flag("strength", f"{label}: strength '{med.get('strength')}' is not said in its supporting sentence.",
+                 value=med.get("strength"))
     return flags

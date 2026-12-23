@@ -368,7 +368,7 @@ async def submit_doctor_review(
         return JSONResponse(
             status_code=status.HTTP_409_CONFLICT,
             content={"error": {"code": "UNSUPPORTED_ITEMS_UNRESOLVED", "message": str(uf),
-                               "unsupported_items": uf.flags}}
+                               "unsupported_items": uf.flags, "transcript_checks": uf.transcript_checks}}
         )
     except PydanticValidationError:
         # A response-model bug is a server error, not 'not found' / 'bad request'.

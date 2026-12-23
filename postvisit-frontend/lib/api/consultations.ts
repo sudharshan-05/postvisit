@@ -36,10 +36,25 @@ export interface UnsupportedItem {
   id: string;
   medication_index: number;
   medication_name: string | null;
-  check: "evidence" | "name" | "strength" | "spelling" | "duration";
+  check: "evidence" | "name" | "strength" | "spelling" | "duration" | "dose_range" | "frequency";
   reason: string;
-  /** For "spelling": known medicines the heard name sounds like. */
+  /** For "spelling": known medicines the heard name sounds like; for "dose_range": likely strengths. */
   suggestions?: string[];
+  /** The field value the flag is about ("500 mg"); a doctor's edit of that field answers it. */
+  value?: string | null;
+  /** For "dose_range": the usual adult single dose, e.g. "1.25 mg to 10 mg". */
+  usual_range?: string;
+}
+
+/** An irregularity found in the transcript after speech recognition. */
+export interface TranscriptCheck {
+  id: string;
+  kind: string;
+  /** "warning" needs the doctor's acknowledgement at sign-off; "info" does not. */
+  severity: "warning" | "info";
+  message: string;
+  start?: number | null;
+  end?: number | null;
 }
 
 export const consultationsApi = {
