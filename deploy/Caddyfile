@@ -1,0 +1,22 @@
+# PostVisit AI reverse proxy (docs/reliability.md, section 3).
+# SITE_ADDRESS: ":80" for plain HTTP on a LAN, or a domain name for automatic HTTPS.
+{$SITE_ADDRESS::80} {
+	encode gzip
+
+	# Same limit as MAX_UPLOAD_SIZE_MB in the API: larger uploads stop here.
+	request_body {
+		max_size 100MB
+	}
+
+	reverse_proxy api:8000 {
+		# Route only to an API whose database answers.
+		health_uri /ready
+		health_interval 10s
+		health_timeout 5s
+		# Long uploads of a consultation recording.
+		transport http {
+			read_timeout 300s
+			write_timeout 300s
+		}
+	}
+}

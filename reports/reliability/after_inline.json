@@ -1,0 +1,98 @@
+{
+  "label": "after_inline",
+  "mode": "inline",
+  "in_memory": true,
+  "code_root": "this checkout",
+  "started_at": "2026-12-23T19:22:16.256124+00:00",
+  "audio": "synthetic (fixtures/synthetic)",
+  "results": {
+    "latency": {
+      "idle": {
+        "n": 50,
+        "p50_ms": 3.1,
+        "p95_ms": 5.1,
+        "max_ms": 44.3,
+        "mean_ms": 4.0
+      },
+      "during_processing": {
+        "n": 50,
+        "p50_ms": 4.1,
+        "p95_ms": 16.1,
+        "max_ms": 48.7,
+        "mean_ms": 5.5
+      },
+      "errors_during_processing": [],
+      "processing_statuses_seen": [
+        "processing_audio",
+        "transcribing"
+      ],
+      "share_of_requests_while_transcribing": 0.96,
+      "final_status": "pending_doctor_review",
+      "seconds_after_burst_to_finish": 129.8,
+      "burst_seconds": 218.1
+    },
+    "latency_wall_seconds": 221.1,
+    "llm_outage": {
+      "primary_hangs": [
+        {
+          "final_status": "pending_doctor_review",
+          "seconds_to_record": 155.6,
+          "method": "rule_based_fallback",
+          "provider": null,
+          "model": null,
+          "failed_providers": [
+            "all: All LLM providers failed: [{'provider': 'groq', 'model': 'qwen/qwen3.8-27b', 'er"
+          ],
+          "summary_http": 200,
+          "seconds_to_summary": 90.7,
+          "summary_status": "PENDING_SUMMARY_REVIEW",
+          "summary_method": null
+        }
+      ],
+      "all_llms_hang": [
+        {
+          "final_status": "pending_doctor_review",
+          "seconds_to_record": 159.5,
+          "method": "rule_based_fallback",
+          "provider": null,
+          "model": null,
+          "failed_providers": [
+            "all: All LLM providers failed: [{'provider': 'groq', 'model': 'qwen/qwen3.8-27b', 'er"
+          ],
+          "summary_http": 200,
+          "seconds_to_summary": 90.5,
+          "summary_status": "PENDING_SUMMARY_REVIEW",
+          "summary_method": null
+        }
+      ],
+      "hang_server_connections": 6
+    },
+    "llm_outage_wall_seconds": 501.6,
+    "worker_kill": [
+      {
+        "status_when_interrupted": "transcribing",
+        "log_says_job_finished_before_exit": false,
+        "log_says_job_left_for_lease": false,
+        "final_status": "not_found",
+        "seconds_from_restart_to_final": 2.5,
+        "seconds_from_interrupt_to_final": 2.5,
+        "job_resumed_and_finished": false
+      }
+    ],
+    "worker_kill_wall_seconds": 9.0,
+    "graceful_stop": [
+      {
+        "status_when_interrupted": "transcribing",
+        "process_exit_seconds": 69.8,
+        "log_says_job_finished_before_exit": true,
+        "log_says_job_left_for_lease": false,
+        "final_status": "not_found",
+        "seconds_from_restart_to_final": 2.0,
+        "seconds_from_interrupt_to_final": 71.8,
+        "job_resumed_and_finished": false
+      }
+    ],
+    "graceful_stop_wall_seconds": 78.3
+  },
+  "finished_at": "2026-12-23T19:35:46.174810+00:00"
+}

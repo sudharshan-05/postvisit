@@ -17,6 +17,8 @@ from api.main import app
 
 PUBLIC = {
     "/", "/health", "/api/v1/health",
+    # Readiness probe for Docker and the proxy (docs/reliability.md): database up or not, no data.
+    "/ready",
     # Legacy static dashboard HTML (api/main.py). It serves a page only; every data
     # call that page makes goes through the authenticated API routes below.
     "/app", "/dashboard",

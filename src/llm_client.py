@@ -86,14 +86,18 @@ class LLMClient:
         user_prompt: str,
         temperature: float = 0.0,
         max_retries: int = 3,
-        timeout: float = 30.0
+        timeout: float = 30.0,
+        timeout_cap: Optional[float] = None,
     ) -> Dict[str, Any]:
         """
         Executes an inference request to the configured LLM provider and returns parsed JSON.
         Guarantees retry on transient network errors or rate spikes.
+        timeout_cap: the provider chain's remaining time budget; the request timeout never exceeds it.
         """
         if self.timeout:
             timeout = self.timeout
+        if timeout_cap is not None:
+            timeout = max(1.0, min(timeout, timeout_cap))
         if self.provider == "gemini":
             return self._generate_gemini_json(
                 system_prompt=system_prompt,
@@ -334,6 +338,19 @@ class LLMClient:
             raise ValueError(f"LLM returned malformed JSON: {e}\nRaw output:\n{text[:300]}")
 
 
+# Time budget for one call through the whole provider chain, and the least time worth
+# giving a provider (docs/reliability.md, section 3.5).
+DEFAULT_CHAIN_BUDGET_SECONDS = 90.0
+MIN_PROVIDER_SECONDS = 5.0
+
+
+def chain_budget_seconds() -> float:
+    try:
+        return float(os.getenv("LLM_CHAIN_BUDGET_SECONDS") or DEFAULT_CHAIN_BUDGET_SECONDS)
+    except ValueError:
+        return DEFAULT_CHAIN_BUDGET_SECONDS
+
+
 class LLMProviderChain:
     """
     Ordered list of LLM providers: the first that answers wins.
@@ -364,19 +381,43 @@ class LLMProviderChain:
     def generate_json(self, system_prompt: str, user_prompt: str, **kwargs) -> Dict[str, Any]:
         return self.generate_json_with_meta(system_prompt, user_prompt, **kwargs)[0]
 
-    def generate_json_with_meta(self, system_prompt: str, user_prompt: str, **kwargs):
+    def generate_json_with_meta(self, system_prompt: str, user_prompt: str, budget_seconds: Optional[float] = None,
+                                **kwargs):
+        """First provider that answers wins (docs/reliability.md, section 3.5).
+
+        - A provider whose circuit breaker is open is skipped at once (it failed 5 times in 60 s).
+        - The whole chain has a time budget (LLM_CHAIN_BUDGET_SECONDS, default 90): each provider's
+          timeout is cut to what is left, so when every provider hangs the caller reaches its
+          rule-based fallback within the budget instead of after 30 s + 120 s.
+        """
+        from src.llm_breaker import breaker_for
+        budget = chain_budget_seconds() if budget_seconds is None else budget_seconds
+        deadline = time.monotonic() + budget
         errors = []
         for client in self.clients:
+            name = f"{client.provider}/{client.model}"
+            breaker = breaker_for(name)
+            remaining = deadline - time.monotonic()
+            if remaining < MIN_PROVIDER_SECONDS:
+                errors.append({"provider": client.provider, "model": client.model,
+                               "error": f"skipped: chain time budget of {budget:.0f}s used up"})
+                continue
+            if not breaker.allow():
+                errors.append({"provider": client.provider, "model": client.model,
+                               "error": "skipped: circuit open after repeated failures"})
+                continue
             try:
-                data = client.generate_json(system_prompt=system_prompt, user_prompt=user_prompt, **kwargs)
+                data = client.generate_json(system_prompt=system_prompt, user_prompt=user_prompt,
+                                            timeout_cap=remaining, **kwargs)
+                breaker.record_success()
                 meta = {"provider": client.provider, "model": client.model, "failed_providers": errors}
                 if errors:
-                    logger.warning("LLM answered by fallback provider %s/%s after: %s",
-                                   client.provider, client.model, errors)
+                    logger.warning("LLM answered by fallback provider %s after: %s", name, errors)
                 return data, meta
             except Exception as exc:
+                breaker.record_failure()
                 errors.append({"provider": client.provider, "model": client.model, "error": str(exc)[:300]})
-                logger.warning("LLM provider %s/%s failed: %s", client.provider, client.model, str(exc)[:300])
+                logger.warning("LLM provider %s failed: %s", name, str(exc)[:300])
         raise RuntimeError(f"All LLM providers failed: {errors}")
 
 

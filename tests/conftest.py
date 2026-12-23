@@ -16,6 +16,12 @@ os.environ.setdefault("SUPABASE_JWT_SECRET", "postvisit-sandbox-secret-key-32-ch
 # over any live Supabase credentials in the developer's .env file.
 os.environ["SUPABASE_URL"] = ""
 os.environ["SUPABASE_SERVICE_ROLE_KEY"] = ""
+# The suite uploads many files a minute as one test doctor; the per-user upload limit
+# (api/reliability.py) has its own tests with their own limiter.
+os.environ.setdefault("UPLOADS_PER_MINUTE", "100000")
+# The patient chat's language model is replaced by fakes in its tests; elsewhere the chat
+# uses its fixed answers, so the suite never calls a real provider.
+os.environ.setdefault("PATIENT_CHAT_LLM", "off")
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:

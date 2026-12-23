@@ -1,0 +1,76 @@
+# PostVisit AI on one Docker host (docs/reliability.md, section 3).
+#
+#   browser -> proxy (Caddy: TLS, 100 MB body limit) -> api -> Supabase
+#                                                      api -> workflow_jobs <- worker -> Groq / NVIDIA
+#
+# Needs: .env with SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_JWT_SECRET and the LLM keys;
+# Supabase migrations 001-008 applied. Start: docker compose up -d --build
+name: postvisit
+
+x-app: &app
+  build: .
+  image: postvisit-app:latest
+  env_file: .env
+  restart: unless-stopped
+  volumes:
+    - uploads:/data/uploads
+
+services:
+  proxy:
+    image: caddy:2.10
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    environment:
+      APP_ENV: production
+      WORKER_MODE: external
+    healthcheck:
+      # /ready: the API answers and its database responds (the proxy routes on the same check).
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=5).status == 200 else 1)"]
+      interval: 15s
+      timeout: 6s
+      retries: 4
+      start_period: 30s
+    stop_grace_period: 40s
+
+  worker:
+    <<: *app
+    command: ["python", "-m", "src.workflow.worker_main"]
+    environment:
+      APP_ENV: production
+      WORKER_MODE: external
+      WORKER_THREADS: "1"
+      WORKER_STOP_DEADLINE_SECONDS: "120"
+    volumes:
+      - uploads:/data/uploads
+      - hf-cache:/data/hf-cache
+    healthcheck:
+      test: ["CMD", "python", "-m", "src.workflow.worker_health"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      # The first start downloads the speech models into hf-cache.
+      start_period: 600s
+    # The job in hand gets 120 s after SIGTERM; then Docker kills the process and the
+    # job's lease expires, so another start claims it again.
+    stop_grace_period: 150s
+    mem_limit: 8g
+
+volumes:
+  uploads:
+  hf-cache:
+  caddy_data:
+  caddy_config:

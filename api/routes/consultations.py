@@ -35,7 +35,9 @@ from api.services.consultation_service import (
     get_consultation_service
 )
 
-from api.auth import require_doctor
+from api.auth import get_verified_user, require_doctor
+from api.reliability import disk_full, upload_limiter
+from src.workflow.job_runner import upload_dir
 
 logger = logging.getLogger("postvisit.routes.consultations")
 
@@ -101,8 +103,16 @@ async def process_consultation(
         description="Patient this consultation belongs to; the patient portal shows it only to this patient"
     ),
     settings: Settings = Depends(get_settings),
-    consultation_service: ConsultationService = Depends(get_consultation_service)
+    consultation_service: ConsultationService = Depends(get_consultation_service),
+    user: dict = Depends(get_verified_user),
 ):
+    # At most UPLOADS_PER_MINUTE uploads per user (docs/reliability.md, section 3.6).
+    allowed, wait_seconds = upload_limiter.check(str(user.get("user_id") or "anonymous"))
+    if not allowed:
+        return JSONResponse(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS, headers={"Retry-After": str(wait_seconds)},
+            content={"error": {"code": "TOO_MANY_UPLOADS",
+                               "message": f"Too many uploads in the last minute. Try again in {wait_seconds} s."}})
     language = (language or "ta").strip().lower()
     if language not in SUPPORTED_LANGUAGES:
         return JSONResponse(
@@ -137,9 +147,19 @@ async def process_consultation(
             }
         )
 
-    # Create temporary sandbox directory for file upload
-    temp_dir = tempfile.mkdtemp(prefix="postvisit_upload_")
+    # Refuse before writing when the upload disk is nearly full (section 6: disk full -> 507).
+    full = disk_full(upload_dir(), needed_bytes=settings.max_upload_size_bytes)
+    if full:
+        logger.error(f"Upload refused: disk {full['used_percent']}% full, {full['free_mb']} MB free at {full['path']}")
+        return JSONResponse(
+            status_code=507,
+            content={"error": {"code": "INSUFFICIENT_STORAGE",
+                               "message": "The server is out of disk space for uploads. Please try again later."}})
+
+    # The upload waits here for the worker: UPLOAD_DIR is a volume shared with the worker container.
+    temp_dir = tempfile.mkdtemp(prefix="postvisit_upload_", dir=str(upload_dir()))
     temp_file_path = Path(temp_dir) / f"upload{file_ext}"
+    queued = False
 
     try:
         total_bytes = 0
@@ -193,6 +213,7 @@ async def process_consultation(
             language=language,
             patient_id=patient_id
         )
+        queued = True  # the worker deletes the file when the job is finished
         return enqueue_res
 
     except (ValueError, RuntimeError) as e:
@@ -219,10 +240,10 @@ async def process_consultation(
             }
         )
     finally:
-        # Note: If sync=True, clean up immediately. If async, worker cleans up after processing,
-        # or cleanup occurs once background job finishes reading.
-        # For sync mode we clean up now:
-        if sync:
+        # A queued upload belongs to the worker, which deletes it when the job is finished.
+        # Anything else (sync processing, a refused or failed upload) is deleted now: before,
+        # a refused async upload (too large, empty) stayed on disk.
+        if not queued:
             try:
                 if temp_file_path.exists():
                     temp_file_path.unlink(missing_ok=True)

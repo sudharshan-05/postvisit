@@ -11,7 +11,7 @@ import uuid
 import hashlib
 import logging
 from pathlib import Path
-from typing import Dict, Any, Optional, List, Tuple
+from typing import Callable, Dict, Any, Optional, List, Tuple
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(PROJECT_ROOT) not in sys.path:
@@ -64,6 +64,15 @@ class WorkflowOrchestrator:
         raw_str = str(data)
         return hashlib.sha256(raw_str.encode("utf-8")).hexdigest()
 
+    def _enter_stage(self, workflow_run_id: str, state: "WorkflowState", on_stage, context) -> None:
+        self.workflow_repo.update_workflow_run_status(
+            workflow_run_id=workflow_run_id, status=state.value, current_step=state.value)
+        if on_stage is not None:
+            try:
+                on_stage(state.value, context.duration_seconds)
+            except Exception as exc:  # a reporting hook must never break the workflow
+                logger.warning(f"on_stage hook failed: {exc}")
+
     def execute_workflow(
         self,
         consultation_id: str,
@@ -71,10 +80,13 @@ class WorkflowOrchestrator:
         media_path: str,
         original_filename: str,
         media_type: str = "application/octet-stream",
-        language: str = "ta"
+        language: str = "ta",
+        on_stage: Optional[Callable[[str, Optional[float]], None]] = None,
     ) -> Dict[str, Any]:
         """
         Executes the durable multi-stage consultation workflow from start to finish.
+        on_stage(stage, audio_seconds) is called as each stage starts (the job runner's
+        stage timeouts, docs/reliability.md section 3.5).
         Transitions:
           QUEUED -> VALIDATING_INPUT -> PROCESSING_AUDIO -> DIARIZING ->
           TRANSCRIBING -> VALIDATING_TRANSCRIPT -> EXTRACTING_MEDICAL_DATA ->
@@ -103,11 +115,7 @@ class WorkflowOrchestrator:
             step_type="guardrail",
             input_reference={"filename": original_filename, "media_type": media_type}
         )
-        self.workflow_repo.update_workflow_run_status(
-            workflow_run_id=workflow_run_id,
-            status=WorkflowState.VALIDATING_INPUT.value,
-            current_step=WorkflowState.VALIDATING_INPUT.value
-        )
+        self._enter_stage(workflow_run_id, WorkflowState.VALIDATING_INPUT, on_stage, context)
 
         input_result = self.input_guardrail.validate(
             file_path=media_path,
@@ -153,17 +161,15 @@ class WorkflowOrchestrator:
             step_type="service",
             input_reference={"media_path": media_path}
         )
-        self.workflow_repo.update_workflow_run_status(
-            workflow_run_id=workflow_run_id,
-            status=WorkflowState.PROCESSING_AUDIO.value,
-            current_step=WorkflowState.PROCESSING_AUDIO.value
-        )
+        self._enter_stage(workflow_run_id, WorkflowState.PROCESSING_AUDIO, on_stage, context)
 
         try:
             from src.audio_processor import load_and_normalize_audio
             wav, sr = load_and_normalize_audio(media_path)
             duration_sec = round(float(wav.shape[-1] / sr), 2)
             context.duration_seconds = duration_sec
+            if on_stage is not None:
+                on_stage(WorkflowState.PROCESSING_AUDIO.value, duration_sec)
         except Exception as e:
             err_msg = f"Audio normalization failed: {str(e)}"
             logger.error(err_msg, exc_info=True)
@@ -184,6 +190,20 @@ class WorkflowOrchestrator:
                 error_code="AUDIO_DECODE_FAILED",
                 error_message=err_msg
             )
+            return {"status": "failed", "error": err_msg}
+
+        # Recordings longer than MAX_AUDIO_MINUTES are refused before speech recognition:
+        # its memory and time grow with length (docs/reliability.md, section 6: worker OOM).
+        max_minutes = max_audio_minutes()
+        if duration_sec > max_minutes * 60:
+            err_msg = (f"The recording is {duration_sec / 60:.0f} minutes long; the limit is {max_minutes:.0f} minutes. "
+                       "Split it into shorter recordings and upload each one.")
+            self.workflow_repo.update_workflow_step(step_id=step_audio["id"], status="failed", error=err_msg)
+            self.workflow_repo.update_workflow_run_status(
+                workflow_run_id=workflow_run_id, status=WorkflowState.FAILED.value,
+                current_step=WorkflowState.PROCESSING_AUDIO.value, error_code="AUDIO_TOO_LONG", error_message=err_msg)
+            self.consultation_repo.update_failed(
+                consultation_id=consultation_id, error_code="AUDIO_TOO_LONG", error_message=err_msg)
             return {"status": "failed", "error": err_msg}
 
         # Run Audio Quality Guardrail
@@ -228,11 +248,7 @@ class WorkflowOrchestrator:
             max_attempts=3,
             input_reference={"duration_sec": duration_sec, "language": language}
         )
-        self.workflow_repo.update_workflow_run_status(
-            workflow_run_id=workflow_run_id,
-            status=WorkflowState.TRANSCRIBING.value,
-            current_step=WorkflowState.TRANSCRIBING.value
-        )
+        self._enter_stage(workflow_run_id, WorkflowState.TRANSCRIBING, on_stage, context)
 
         from src.diarization import diarize_and_transcribe
 
@@ -298,11 +314,7 @@ class WorkflowOrchestrator:
             step_type="guardrail",
             input_reference={"transcript_length": len(context.combined_transcript)}
         )
-        self.workflow_repo.update_workflow_run_status(
-            workflow_run_id=workflow_run_id,
-            status=WorkflowState.VALIDATING_TRANSCRIPT.value,
-            current_step=WorkflowState.VALIDATING_TRANSCRIPT.value
-        )
+        self._enter_stage(workflow_run_id, WorkflowState.VALIDATING_TRANSCRIPT, on_stage, context)
 
         transcript_guard_res = self.transcript_guardrail.validate(
             transcript_text=context.combined_transcript,
@@ -356,11 +368,7 @@ class WorkflowOrchestrator:
             step_type="agent",
             input_reference={"agent": "medical_extraction"}
         )
-        self.workflow_repo.update_workflow_run_status(
-            workflow_run_id=workflow_run_id,
-            status=WorkflowState.EXTRACTING_MEDICAL_DATA.value,
-            current_step=WorkflowState.EXTRACTING_MEDICAL_DATA.value
-        )
+        self._enter_stage(workflow_run_id, WorkflowState.EXTRACTING_MEDICAL_DATA, on_stage, context)
 
         agent = self.agent_registry.get("medical_extraction")
         if not agent:
@@ -429,11 +437,7 @@ class WorkflowOrchestrator:
             step_name=WorkflowState.VALIDATING_MEDICAL_DATA.value,
             step_type="guardrail"
         )
-        self.workflow_repo.update_workflow_run_status(
-            workflow_run_id=workflow_run_id,
-            status=WorkflowState.VALIDATING_MEDICAL_DATA.value,
-            current_step=WorkflowState.VALIDATING_MEDICAL_DATA.value
-        )
+        self._enter_stage(workflow_run_id, WorkflowState.VALIDATING_MEDICAL_DATA, on_stage, context)
 
         med_guard_res = self.medical_guardrail.validate(
             raw_output=context.medical_record,
@@ -478,11 +482,7 @@ class WorkflowOrchestrator:
             step_name=WorkflowState.PERSISTING_RESULT.value,
             step_type="persistence"
         )
-        self.workflow_repo.update_workflow_run_status(
-            workflow_run_id=workflow_run_id,
-            status=WorkflowState.PERSISTING_RESULT.value,
-            current_step=WorkflowState.PERSISTING_RESULT.value
-        )
+        self._enter_stage(workflow_run_id, WorkflowState.PERSISTING_RESULT, on_stage, context)
 
         # Map turns into clean serialized list
         serialized_transcript = [
@@ -518,11 +518,7 @@ class WorkflowOrchestrator:
         # -------------------------------------------------------------
         # Step 8: Transition to PENDING_DOCTOR_REVIEW
         # -------------------------------------------------------------
-        self.workflow_repo.update_workflow_run_status(
-            workflow_run_id=workflow_run_id,
-            status=WorkflowState.PENDING_DOCTOR_REVIEW.value,
-            current_step=WorkflowState.PENDING_DOCTOR_REVIEW.value
-        )
+        self._enter_stage(workflow_run_id, WorkflowState.PENDING_DOCTOR_REVIEW, on_stage, context)
 
         # The consultation was saved as pending_doctor_review in Step 7 (one write).
 
@@ -565,10 +561,11 @@ class WorkflowOrchestrator:
     # Crash Recovery
     # -------------------------------------------------------------
 
-    def recover_pending_workflows(self) -> int:
+    def recover_pending_workflows(self, has_active_job: Optional[Callable[[str], bool]] = None) -> int:
         """
-        Scans for active / interrupted workflows and resumes or marks them appropriately.
-        Enables worker crash recovery without data loss.
+        Marks workflows interrupted by a stopped process as needing a re-upload.
+        has_active_job(consultation_id): runs whose job is still in the job queue are left
+        alone - the job's lease runs out and a worker resumes it (src/workflow/job_queue.py).
         """
         active_runs = self.workflow_repo.get_active_workflow_runs()
         if not active_runs:
@@ -589,6 +586,13 @@ class WorkflowOrchestrator:
             # If failed or pending review, nothing to recover
             if current_status in (WorkflowState.FAILED.value, WorkflowState.NEEDS_REVIEW.value, WorkflowState.COMPLETED.value):
                 continue
+            if has_active_job is not None:
+                try:
+                    if has_active_job(consultation_id):
+                        logger.info(f"Workflow run [{run_id}] has a queued job: a worker will resume it.")
+                        continue
+                except Exception as exc:
+                    logger.warning(f"Could not check the job queue for [{consultation_id}]: {exc}")
 
             # The API runs one process and its worker threads; at startup none of
             # its jobs are running, so every active run belongs to a process that
@@ -615,6 +619,14 @@ class WorkflowOrchestrator:
             recovered_count += 1
 
         return recovered_count
+
+
+def max_audio_minutes() -> float:
+    """MAX_AUDIO_MINUTES (default 30): longest recording accepted (docs/reliability.md, section 10)."""
+    try:
+        return float(os.getenv("MAX_AUDIO_MINUTES") or 30)
+    except ValueError:
+        return 30.0
 
 
 _orchestrator_instance: Optional[WorkflowOrchestrator] = None

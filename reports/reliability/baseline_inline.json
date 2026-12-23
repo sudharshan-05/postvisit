@@ -1,0 +1,64 @@
+{
+  "label": "baseline_inline",
+  "mode": "inline",
+  "in_memory": true,
+  "started_at": "2026-12-23T18:53:49.870521+00:00",
+  "audio": "synthetic (fixtures/synthetic)",
+  "results": {
+    "latency": {
+      "idle": {
+        "n": 50,
+        "p50_ms": 299.4,
+        "p95_ms": 426.1,
+        "max_ms": 479.3,
+        "mean_ms": 312.1
+      },
+      "during_processing": {
+        "n": 50,
+        "p50_ms": 703.8,
+        "p95_ms": 899.0,
+        "max_ms": 1410.5,
+        "mean_ms": 658.6
+      },
+      "errors_during_processing": [],
+      "processing_statuses_seen": [
+        "extracting_medical_data",
+        "pending_doctor_review",
+        "processing_audio",
+        "transcribing"
+      ],
+      "share_of_requests_while_transcribing": 0.84,
+      "final_status": "pending_doctor_review",
+      "seconds_after_burst_to_finish": 0.3,
+      "burst_seconds": 115.3
+    },
+    "latency_wall_seconds": 133.7,
+    "llm_outage": {
+      "error": "TypeError: unsupported operand type(s) for +: 'NoneType' and 'str'"
+    },
+    "llm_outage_wall_seconds": 308.5,
+    "worker_kill": [
+      {
+        "status_when_interrupted": "transcribing",
+        "final_status": "not_found",
+        "seconds_from_restart_to_final": 2.2,
+        "seconds_from_interrupt_to_final": 2.2,
+        "job_resumed_and_finished": false
+      }
+    ],
+    "worker_kill_wall_seconds": 8.1,
+    "graceful_stop": [
+      {
+        "status_when_interrupted": "transcribing",
+        "process_exit_seconds": 0.4,
+        "final_status": "not_found",
+        "seconds_from_restart_to_final": 2.8,
+        "seconds_from_interrupt_to_final": 3.2,
+        "job_resumed_and_finished": false
+      }
+    ],
+    "graceful_stop_wall_seconds": 9.0
+  },
+  "finished_at": "2026-12-23T19:01:29.126234+00:00",
+  "note": "First baseline run on commit 7782955. Its latency numbers are invalid (the script opened a new HTTPS client per request) and its llm_outage scenario crashed in the script; both were re-measured in baseline_inline_v2.json. worker_kill and graceful_stop here are valid."
+}

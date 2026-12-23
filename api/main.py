@@ -55,6 +55,7 @@ async def lifespan(app: FastAPI):
 
     from api.storage_check import enforce_storage_policy
     app.state.storage = enforce_storage_policy()  # refuses to start in production if storage is unsafe
+    _HEALTH_CACHE["body"] = None  # /health reflects this startup, not an answer cached before it
 
     from api.auth import is_test_env
     if is_test_env():
@@ -63,13 +64,22 @@ async def lifespan(app: FastAPI):
                        "as the doctor/patient named in X-User-Role headers. Never deploy like this.")
         logger.warning("!" * 60)
 
-    from src.workflow.worker import get_background_worker
-    worker = get_background_worker()
+    # Processing: WORKER_MODE=inline runs the job queue in this process; external only queues
+    # and a separate worker process runs the jobs (docs/reliability.md, section 3).
+    from src.workflow.worker import get_background_worker, worker_mode
+    try:
+        worker = get_background_worker()
+    except Exception as exc:
+        logger.critical(f"Cannot open the job queue ({worker_mode()} mode): {exc}")
+        raise
     worker.startup()
+    logger.info(f"Worker mode: {worker.mode}; job store: {getattr(worker.store, 'kind', '?')}")
 
     yield
-    logger.info("Shutting down PostVisit AI API...")
-    worker.shutdown()
+    logger.info("Shutting down PostVisit AI API: no new jobs claimed; jobs in hand get time to finish...")
+    left = worker.shutdown()
+    if left:
+        logger.warning(f"{len(left)} job(s) unfinished at shutdown; they are resumed after their lease expires.")
 
 
 app = FastAPI(
@@ -97,25 +107,108 @@ app.add_middleware(
 )
 
 
+_HEALTH_CACHE: dict = {"at": 0.0, "body": None, "code": 200}
+HEALTH_CACHE_SECONDS = 5.0
+WORKER_STALE_SECONDS = 60.0
+QUEUE_SLOW_SECONDS = 300.0
+
+
+def _health() -> tuple:
+    """Every check /health reports (docs/reliability.md, section 4)."""
+    from api.auth import is_test_env
+    from api.reliability import DISK_WARN_PERCENT, database_check, disk_usage
+    from api.repositories.consultation_repository import get_consultation_repository
+    from src.llm_breaker import all_breakers
+    from src.workflow.job_queue import latest_heartbeat_age
+    from src.workflow.job_runner import upload_dir
+    from src.workflow.worker import get_background_worker
+
+    storage = getattr(app.state, "storage", None) or {}
+    down, problems = [], []
+    database = database_check(get_consultation_repository())
+    if not database["ok"]:
+        down.append("database not answering")
+
+    worker_info, jobs = {"mode": None}, None
+    try:
+        worker = get_background_worker()
+        worker_info = worker.status()
+        age = latest_heartbeat_age(worker.store)
+        worker_info["last_heartbeat_seconds"] = age
+        if age is None:
+            # inline: the runner starts with the API; external: no worker has ever reported.
+            worker_info["state"] = "starting" if worker.mode == "inline" else "missing"
+            if worker.mode == "external":
+                down.append("no worker has reported")
+        elif age > WORKER_STALE_SECONDS:
+            worker_info["state"] = "stale"
+            down.append(f"worker heartbeat {age:.0f}s old")
+        else:
+            worker_info["state"] = "ok"
+        jobs = worker.store.stats()
+        jobs["lost_jobs"] = len(jobs.get("lost_jobs") or [])  # a count only: /health is public
+        if jobs["lost_jobs"]:
+            problems.append(f"{jobs['lost_jobs']} job(s) lost (lease expired long ago)")
+        oldest = jobs.get("oldest_queued_seconds")
+        if oldest and oldest > QUEUE_SLOW_SECONDS:
+            problems.append(f"oldest queued job waiting {oldest:.0f}s")
+    except Exception as exc:
+        worker_info["error"] = str(exc)[:200]
+        down.append("job queue not reachable")
+
+    breakers = all_breakers()
+    for name, b in breakers.items():
+        if b["state"] != "closed":
+            problems.append(f"LLM provider {name} circuit {b['state']}")
+    try:
+        disk = disk_usage(upload_dir())
+        if disk["used_percent"] >= DISK_WARN_PERCENT:
+            problems.append(f"upload disk {disk['used_percent']}% full")
+    except OSError as exc:
+        disk = {"error": str(exc)[:200]}
+    if not storage.get("ok", True):
+        problems.append(f"storage: {storage.get('mode')}")
+
+    state = "down" if down else ("degraded" if problems else "ok")
+    body = HealthResponse(
+        status=state, service="PostVisit AI API", version=settings.VERSION, storage=storage.get("mode"),
+        auth="test-headers-local-only" if is_test_env() else "tokens", database=database, worker=worker_info,
+        jobs=jobs, llm_breakers=breakers, disk=disk, problems=(down + problems) or None,
+    ).model_dump()
+    return body, (status.HTTP_503_SERVICE_UNAVAILABLE if down else status.HTTP_200_OK)
+
+
 @app.get(
     "/health",
     response_model=HealthResponse,
     status_code=status.HTTP_200_OK,
     tags=["System"],
     summary="Service Health Check",
-    description="Rapid health check endpoint. Does NOT load ML models or trigger the AI pipeline."
+    description=("For an uptime monitor. 503 when the database does not answer or the worker heartbeat is "
+                 "over 60 s old; 'degraded' (200) for an open LLM circuit, a nearly full disk, lost or "
+                 "slow jobs. Cached for 5 s. Does not load ML models."),
 )
-async def health_check():
-    from api.auth import is_test_env
-    storage = getattr(app.state, "storage", None) or {}
-    test_auth = is_test_env()
-    return HealthResponse(
-        status="ok" if storage.get("ok", True) else "degraded",
-        service="PostVisit AI API",
-        version=settings.VERSION,
-        storage=storage.get("mode"),
-        auth="test-headers-local-only" if test_auth else "tokens",
-    )
+def health_check():
+    import time as _time
+    now = _time.monotonic()
+    if _HEALTH_CACHE["body"] is None or now - _HEALTH_CACHE["at"] > HEALTH_CACHE_SECONDS:
+        _HEALTH_CACHE["body"], _HEALTH_CACHE["code"] = _health()
+        _HEALTH_CACHE["at"] = now
+    return JSONResponse(status_code=_HEALTH_CACHE["code"], content=_HEALTH_CACHE["body"])
+
+
+@app.get(
+    "/ready",
+    tags=["System"],
+    summary="Readiness",
+    description="200 when this API process can serve requests: its database answers. Used by the proxy and Docker.",
+)
+def readiness():
+    from api.reliability import database_check
+    from api.repositories.consultation_repository import get_consultation_repository
+    database = database_check(get_consultation_repository())
+    return JSONResponse(status_code=status.HTTP_200_OK if database["ok"] else status.HTTP_503_SERVICE_UNAVAILABLE,
+                        content={"ready": database["ok"], "database": database})
 
 
 @app.get(

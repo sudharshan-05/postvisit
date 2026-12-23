@@ -154,6 +154,12 @@ class HealthResponse(BaseModel):
     version: str = Field(default="1.0.0", description="API semver")
     storage: Optional[str] = Field(default=None, description="Storage mode found at startup: supabase, in_memory or unreachable")
     auth: Optional[str] = Field(default=None, description="'tokens' (production) or 'test-headers-local-only' (APP_ENV=test)")
+    database: Optional[Dict[str, Any]] = Field(default=None, description="Database check: ok, mode, ms")
+    worker: Optional[Dict[str, Any]] = Field(default=None, description="Worker mode and seconds since its last heartbeat")
+    jobs: Optional[Dict[str, Any]] = Field(default=None, description="Job queue counts, oldest queued job, lost jobs")
+    llm_breakers: Optional[Dict[str, Any]] = Field(default=None, description="Circuit breaker state per LLM provider")
+    disk: Optional[Dict[str, Any]] = Field(default=None, description="Upload disk use")
+    problems: Optional[List[str]] = Field(default=None, description="Why the status is not ok")
 
 
 class RootResponse(BaseModel):

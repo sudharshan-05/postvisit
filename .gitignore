@@ -55,3 +55,6 @@ improved_transcript.json
 
 # Results from the owner's own recordings: never committed
 reports/private/
+
+# Fault-test process logs (scripts/reliability/fault_tests.py): local only
+reports/reliability/logs/

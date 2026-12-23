@@ -1,0 +1,73 @@
+{
+  "label": "baseline_inline_v2",
+  "mode": "inline",
+  "in_memory": true,
+  "code_root": "separate checkout of commit 7782955 (before this change)",
+  "started_at": "2026-12-23T19:02:36.394364+00:00",
+  "audio": "synthetic (fixtures/synthetic)",
+  "results": {
+    "latency": {
+      "idle": {
+        "n": 50,
+        "p50_ms": 1.7,
+        "p95_ms": 6.5,
+        "max_ms": 31.8,
+        "mean_ms": 2.6
+      },
+      "during_processing": {
+        "n": 50,
+        "p50_ms": 2.6,
+        "p95_ms": 4.1,
+        "max_ms": 13.2,
+        "mean_ms": 3.0
+      },
+      "errors_during_processing": [],
+      "processing_statuses_seen": [
+        "processing_audio",
+        "transcribing"
+      ],
+      "share_of_requests_while_transcribing": 0.96,
+      "final_status": "pending_doctor_review",
+      "seconds_after_burst_to_finish": 129.6,
+      "burst_seconds": 207.6
+    },
+    "latency_wall_seconds": 210.9,
+    "llm_outage": {
+      "primary_hangs": [
+        {
+          "final_status": "pending_doctor_review",
+          "seconds_to_record": 253.0,
+          "method": "rule_based_fallback",
+          "provider": null,
+          "model": null,
+          "failed_providers": [
+            "all: All LLM providers failed: [{'provider': 'groq', 'model': 'qwen/qwen3.8-27b', 'er"
+          ],
+          "summary_http": 200,
+          "seconds_to_summary": 196.4,
+          "summary_status": "PENDING_SUMMARY_REVIEW",
+          "summary_method": null
+        }
+      ],
+      "all_llms_hang": [
+        {
+          "final_status": "pending_doctor_review",
+          "seconds_to_record": 246.7,
+          "method": "rule_based_fallback",
+          "provider": null,
+          "model": null,
+          "failed_providers": [
+            "all: All LLM providers failed: [{'provider': 'groq', 'model': 'qwen/qwen3.8-27b', 'er"
+          ],
+          "summary_http": 200,
+          "seconds_to_summary": 195.8,
+          "summary_status": "PENDING_SUMMARY_REVIEW",
+          "summary_method": null
+        }
+      ],
+      "hang_server_connections": 6
+    },
+    "llm_outage_wall_seconds": 898.1
+  },
+  "finished_at": "2026-12-23T19:21:05.393637+00:00"
+}
