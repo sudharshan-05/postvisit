@@ -22,6 +22,10 @@ os.environ.setdefault("UPLOADS_PER_MINUTE", "100000")
 # The patient chat's language model is replaced by fakes in its tests; elsewhere the chat
 # uses its fixed answers, so the suite never calls a real provider.
 os.environ.setdefault("PATIENT_CHAT_LLM", "off")
+# No background live-transcription thread in tests (tests drive LiveTranscriber directly),
+# and no speech models loaded at startup.
+os.environ.setdefault("LIVE_TRANSCRIPTION", "off")
+os.environ.setdefault("PRELOAD_MODELS", "off")
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:

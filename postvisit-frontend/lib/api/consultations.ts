@@ -8,18 +8,33 @@ export interface UploadConsultationResponse {
   filename?: string;
 }
 
-export interface ProgressStep {
-  name: string;
-  status: "pending" | "in_progress" | "completed" | "failed" | "not_configured";
-  elapsed_seconds?: number;
+/** How far speech recognition is, written by the worker every few seconds. */
+export interface TranscriptionDetails {
+  progress?: number;
+  transcribed_seconds?: number;
+  audio_seconds?: number;
+  /** Seconds already transcribed during a live recording, reused by the job. */
+  live_seconds_reused?: number;
 }
 
+export interface ProgressStep {
+  step_id: string;
+  title: string;
+  description?: string;
+  status: "pending" | "running" | "completed" | "failed" | "needs_review" | "not_configured" | string;
+  details?: TranscriptionDetails | null;
+}
+
+/** GET /api/v1/consultations/{id}/progress */
 export interface WorkflowProgressResponse {
   consultation_id: string;
   status: string;
-  current_stage?: string;
+  current_step?: string;
+  elapsed_time_sec?: number;
+  total_steps?: number;
+  completed_steps?: number;
+  is_terminal?: boolean;
   steps: ProgressStep[];
-  is_completed: boolean;
 }
 
 export type ConsultationLanguage = "ta" | "en";

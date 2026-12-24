@@ -23,6 +23,8 @@ import {
 import { AudioRecorder } from "@/components/clinical/AudioRecorder";
 import { UploadOptionsFields, useUploadOptions } from "@/components/clinical/UploadOptionsFields";
 import { toast } from "sonner";
+import { READY_NOTIFIER_KEY } from "@/components/layout/ReadyNotifier";
+import { requestNotifyPermission } from "@/lib/notify";
 
 export default function DoctorDashboardPage() {
   const queryClient = useQueryClient();
@@ -84,11 +86,13 @@ export default function DoctorDashboardPage() {
         try {
           const prog = await consultationsApi.getProgress(activeUploadId);
           setUploadProgress(prog);
-          if (prog.is_completed || prog.status === "completed" || prog.status === "failed") {
+          // Processing is over once the record waits for the doctor (or failed); the
+          // ReadyNotifier in the doctor layout tells the doctor.
+          const over = ["pending_doctor_review", "needs_review", "completed", "approved", "failed"];
+          if (prog.is_terminal || over.includes(prog.status)) {
             if (interval) clearInterval(interval);
             refetch();
             queryClient.invalidateQueries({ queryKey: queryKeys.consultationDetail(activeUploadId) });
-            toast.success("Consultation processing completed!");
           }
         } catch {
           // Keep polling
@@ -108,6 +112,7 @@ export default function DoctorDashboardPage() {
     if (!file) return;
 
     setIsUploading(true);
+    requestNotifyPermission();
     toast.info(`Uploading ${file.name} for clinical processing...`);
 
     try {
@@ -115,6 +120,7 @@ export default function DoctorDashboardPage() {
       setActiveUploadId(res.consultation_id);
       toast.success(`Consultation queued! ID: ${res.consultation_id.substring(0, 8)}...`);
       refetch();
+      queryClient.invalidateQueries({ queryKey: READY_NOTIFIER_KEY });
     } catch (err: any) {
       toast.error(err?.message || "Failed to upload encounter audio.");
     } finally {
@@ -214,7 +220,7 @@ export default function DoctorDashboardPage() {
                 className={`p-2.5 rounded-xl border text-[11px] font-medium transition ${
                   step.status === "completed"
                     ? "bg-[#DCFCE7] text-[#166534] border-[#BBF7D0]"
-                    : step.status === "in_progress"
+                    : step.status === "running"
                     ? "bg-[#FEF3C7] text-[#92400E] border-[#FDE68A] animate-pulse"
                     : step.status === "failed"
                     ? "bg-[#FEE2E2] text-[#991B1B] border-[#FECACA]"
@@ -224,15 +230,17 @@ export default function DoctorDashboardPage() {
                 <div className="flex items-center gap-1.5 mb-1 font-semibold">
                   {step.status === "completed" ? (
                     <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                  ) : step.status === "in_progress" ? (
+                  ) : step.status === "running" ? (
                     <RefreshCw className="h-3 w-3 animate-spin shrink-0" />
                   ) : (
                     <div className="h-2 w-2 rounded-full bg-slate-300" />
                   )}
-                  <span className="truncate">{step.name}</span>
+                  <span className="truncate">{step.title}</span>
                 </div>
                 <span className="text-[10px] uppercase tracking-wider block opacity-75">
-                  {step.status.replace("_", " ")}
+                  {step.step_id === "transcription" && step.status === "running" && typeof step.details?.progress === "number"
+                    ? `${Math.round(step.details.progress * 100)}% transcribed`
+                    : step.status.replace("_", " ")}
                 </span>
               </div>
             ))}

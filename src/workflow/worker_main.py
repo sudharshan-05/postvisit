@@ -62,8 +62,15 @@ def main() -> int:
             signal.signal(getattr(signal, name), on_signal)
 
     runner.start()
+    # This process runs the jobs: load the speech models now, not on the first consultation,
+    # and transcribe live recordings here (docs/latency.md).
+    from src.live_transcription import start_live_transcriber, stop_live_transcriber
+    from src.workflow.model_warmup import preload_models_in_background
+    preload_models_in_background()
+    start_live_transcriber()
     while not stop.wait(1.0):
         pass
+    stop_live_transcriber()
     left = runner.stop(deadline)
     logger.info("Worker exiting" + (f" with {len(left)} job(s) to be retried." if left else "."))
     return 0

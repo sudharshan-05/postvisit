@@ -1,0 +1,24 @@
+{
+  "label": "before",
+  "results": {
+    "upload": {
+      "api_start_seconds": 2.0,
+      "status": "pending_doctor_review",
+      "upload_to_ready_seconds": 97.7,
+      "wer": 0.072,
+      "transcription": {},
+      "measured_at": "2026-12-24T12:45:13.630227+00:00"
+    }
+  },
+  "code_root": "commit 3352084 (the code before this change), run from a separate checkout",
+  "hardware": {
+    "os": "Windows-10-10.0.26300-SP0",
+    "python": "3.11.9",
+    "logical_cpus": 12,
+    "cpu": "13th Gen Intel(R) Core(TM) i5-13420H",
+    "physical_cores": 8,
+    "ram_gb": 15.7,
+    "gpu": "none used (CPU only)"
+  },
+  "audio": "synthetic (fixtures/synthetic), 125 s English"
+}

@@ -15,7 +15,7 @@ Architecture:
 import sys
 import re
 import logging
-from typing import List, Dict, Any, Tuple, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 import numpy as np
 import torch
 import torchaudio
@@ -354,6 +354,31 @@ def score_speaker_transcripts(turns: List[Dict[str, Any]]) -> Dict[str, str]:
 # Unified Diarization & Transcription Pipeline
 # ---------------------------------------------------------------------------
 
+def _english_words(
+    wav: torch.Tensor,
+    sample_rate: int,
+    live_words: Optional[Dict[str, Any]],
+    on_progress: Optional[Callable[[float], None]],
+) -> List[Dict[str, Any]]:
+    """Words for the whole recording: those heard live, plus a Whisper pass over the rest."""
+    from src.asr_english import transcribe_english_words
+
+    done, words = 0.0, []
+    if live_words and float(live_words.get("committed_seconds") or 0) > 0:
+        done = float(live_words["committed_seconds"])
+        words = [dict(w) for w in live_words.get("words") or []]
+        logger.info(f"[ASR] Reusing {done:.1f}s transcribed live ({len(words)} words); transcribing the rest.")
+        if on_progress is not None:
+            on_progress(done)
+    samples = wav.squeeze(0) if wav.ndim == 2 else wav
+    tail = samples[int(done * sample_rate):]
+    if tail.shape[-1] > int(0.3 * sample_rate):
+        report = (lambda s: on_progress(done + s)) if on_progress is not None else None
+        for w in transcribe_english_words(tail, on_progress=report):
+            words.append({"start": w["start"] + done, "end": w["end"] + done, "word": w["word"]})
+    return words
+
+
 def diarize_and_transcribe(
     wav: torch.Tensor,
     sample_rate: int = 16000,
@@ -361,9 +386,15 @@ def diarize_and_transcribe(
     strategy: str = "ctc",
     min_pause_sec: float = DEFAULT_MIN_PAUSE_SEC,
     max_gap_sec: float = DEFAULT_MAX_SAME_SPEAKER_GAP,
-    min_change_duration: float = DEFAULT_MIN_SPEAKER_CHANGE_DURATION
+    min_change_duration: float = DEFAULT_MIN_SPEAKER_CHANGE_DURATION,
+    live_words: Optional[Dict[str, Any]] = None,
+    on_progress: Optional[Callable[[float], None]] = None
 ) -> Dict[str, Any]:
     """
+    live_words: words already transcribed during the recording (src/live_transcription.py),
+    {"committed_seconds", "words"}; English only. Only the audio after committed_seconds
+    is transcribed here. on_progress(seconds_done) reports how far transcription is.
+
     Executes:
     1. Acoustic VAD segmentation (Stage A1)
     2. Acoustic speaker identity clustering (Stage A2: SPEAKER_00, SPEAKER_01)
@@ -396,9 +427,11 @@ def diarize_and_transcribe(
     # consultations use Whisper (src/asr_english.py); Indian languages use IndicConformer.
     is_english = (language or "").lower().startswith("en")
     if is_english:
-        # One Whisper pass over the whole recording, words mapped to turns by time.
-        from src.asr_english import assign_words_to_turns, transcribe_english_words
-        english_texts = assign_words_to_turns(transcribe_english_words(wav), merged_turns)
+        # One Whisper pass over the recording (or only its untranscribed tail when the words
+        # were heard live), words mapped to turns by time.
+        from src.asr_english import assign_words_to_turns
+        english_texts = assign_words_to_turns(
+            _english_words(wav, sample_rate, live_words, on_progress), merged_turns)
     else:
         model = get_model()
     transcribed_turns = []
@@ -410,6 +443,11 @@ def diarize_and_transcribe(
         else:
             with torch.no_grad():
                 output = model(seg_audio, language, decoding=strategy)
+            if on_progress is not None:
+                try:
+                    on_progress(float(turn["end_sec"]))
+                except Exception as exc:
+                    logger.debug(f"on_progress failed: {exc}")
 
             if isinstance(output, (list, tuple)):
                 text = output[0] if len(output) > 0 else ""

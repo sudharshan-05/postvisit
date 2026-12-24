@@ -64,6 +64,26 @@ class WorkflowOrchestrator:
         raw_str = str(data)
         return hashlib.sha256(raw_str.encode("utf-8")).hexdigest()
 
+    def _progress_reporter(self, step_id: str, audio_seconds: float, every_seconds: float = 2.0):
+        """Returns on_progress(seconds_done) for speech recognition: writes the share done to
+        the step at most every few seconds, for the doctor's progress bar."""
+        last = [0.0]
+
+        def report(done: float) -> None:
+            now = time.monotonic()
+            if now - last[0] < every_seconds:
+                return
+            last[0] = now
+            total = max(float(audio_seconds or 0), 0.001)
+            done = min(max(float(done), 0.0), total)
+            try:
+                self.workflow_repo.update_step_progress(step_id, {
+                    "audio_seconds": round(total, 1), "transcribed_seconds": round(done, 1),
+                    "progress": round(done / total, 3)})
+            except Exception as exc:
+                logger.debug(f"Progress not recorded: {exc}")
+        return report
+
     def _enter_stage(self, workflow_run_id: str, state: "WorkflowState", on_stage, context) -> None:
         self.workflow_repo.update_workflow_run_status(
             workflow_run_id=workflow_run_id, status=state.value, current_step=state.value)
@@ -82,11 +102,14 @@ class WorkflowOrchestrator:
         media_type: str = "application/octet-stream",
         language: str = "ta",
         on_stage: Optional[Callable[[str, Optional[float]], None]] = None,
+        live_transcript_path: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Executes the durable multi-stage consultation workflow from start to finish.
         on_stage(stage, audio_seconds) is called as each stage starts (the job runner's
         stage timeouts, docs/reliability.md section 3.5).
+        live_transcript_path: words transcribed while the consultation was recorded
+        (src/live_transcription.py); speech recognition then covers only the rest.
         Transitions:
           QUEUED -> VALIDATING_INPUT -> PROCESSING_AUDIO -> DIARIZING ->
           TRANSCRIBING -> VALIDATING_TRANSCRIPT -> EXTRACTING_MEDICAL_DATA ->
@@ -252,6 +275,12 @@ class WorkflowOrchestrator:
 
         from src.diarization import diarize_and_transcribe
 
+        live_words = None
+        if live_transcript_path and (language or "").lower().startswith("en"):
+            from src.live_transcription import load_live_words
+            live_words = load_live_words(live_transcript_path)
+        report_progress = self._progress_reporter(step_asr["id"], duration_sec)
+
         diar_result = None
         asr_error = None
         for attempt in range(1, 4):
@@ -261,7 +290,9 @@ class WorkflowOrchestrator:
                     wav,
                     sample_rate=sr,
                     language=language,
-                    strategy="ctc"
+                    strategy="ctc",
+                    live_words=live_words,
+                    on_progress=report_progress
                 )
                 break
             except Exception as ex:
@@ -301,7 +332,11 @@ class WorkflowOrchestrator:
             status="completed",
             output_reference={
                 "turns_count": len(context.transcript_turns),
-                "transcript_length": len(context.combined_transcript)
+                "transcript_length": len(context.combined_transcript),
+                "audio_seconds": duration_sec,
+                "transcribed_seconds": duration_sec,
+                "progress": 1.0,
+                "live_seconds_reused": float(live_words["committed_seconds"]) if live_words else 0.0,
             }
         )
 

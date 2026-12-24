@@ -12,8 +12,9 @@ from pathlib import Path
 from typing import Optional, Union
 
 from pydantic import ValidationError as PydanticValidationError
-from fastapi import APIRouter, UploadFile, File, Form, Depends, Query, status
+from fastapi import APIRouter, UploadFile, File, Form, Depends, Query, Request, status
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 
 from api.config import Settings, get_settings
 from api.schemas.consultation import (
@@ -38,6 +39,7 @@ from api.services.consultation_service import (
 from api.auth import get_verified_user, require_doctor
 from api.reliability import disk_full, upload_limiter
 from src.workflow.job_runner import upload_dir
+from src import live_transcription as live
 
 logger = logging.getLogger("postvisit.routes.consultations")
 
@@ -49,6 +51,122 @@ router = APIRouter(
     tags=["Consultations"],
     dependencies=[Depends(require_doctor)],
 )
+
+
+# ---------------------------------------------------------------- live recording
+# The consultation is transcribed while it is recorded (src/live_transcription.py), so
+# the record is ready seconds after the doctor stops instead of minutes.
+
+LIVE_MEDIA_TYPES = {".webm": "audio/webm", ".ogg": "audio/ogg", ".mp4": "audio/mp4",
+                    ".m4a": "audio/mp4", ".wav": "audio/wav"}
+
+
+def _live_error(exc: "live.LiveError") -> JSONResponse:
+    return JSONResponse(status_code=exc.status,
+                        content={"error": {"code": exc.code, "message": exc.message, **exc.extra}})
+
+
+def _owner(user: dict) -> str:
+    return str(user.get("user_id") or "anonymous")
+
+
+class LiveFinishRequest(BaseModel):
+    last_seq: int = Field(..., ge=-1, description="Number of the last piece sent (pieces count from 0).")
+
+
+@router.post("/live", summary="Start a live recording (transcribed while it is recorded)")
+async def start_live_recording(
+    language: str = Form(default="ta"),
+    patient_id: Optional[str] = Form(default=None),
+    extension: str = Form(default=".webm", description="Container the browser records in: .webm, .ogg or .mp4"),
+    settings: Settings = Depends(get_settings),
+    user: dict = Depends(get_verified_user),
+):
+    allowed, wait_seconds = upload_limiter.check(_owner(user))
+    if not allowed:
+        return JSONResponse(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS, headers={"Retry-After": str(wait_seconds)},
+            content={"error": {"code": "TOO_MANY_UPLOADS",
+                               "message": f"Too many uploads in the last minute. Try again in {wait_seconds} s."}})
+    language = (language or "ta").strip().lower()
+    if language not in SUPPORTED_LANGUAGES:
+        return JSONResponse(status_code=400, content={"error": {
+            "code": "UNSUPPORTED_LANGUAGE", "message": "language must be 'ta' (Tamil) or 'en' (English)."}})
+    if disk_full(upload_dir(), needed_bytes=settings.max_upload_size_bytes):
+        return JSONResponse(status_code=507, content={"error": {
+            "code": "INSUFFICIENT_STORAGE", "message": "The server is out of disk space for uploads. Please try again later."}})
+    try:
+        meta = live.create_session(_owner(user), language, (patient_id or "").strip() or None, extension)
+    except live.LiveError as exc:
+        return _live_error(exc)
+    return {"session_id": meta["session_id"], "next_seq": 0, "window_seconds": live.window_seconds(),
+            "language": language}
+
+
+@router.post("/live/{session_id}/chunk", summary="Add the next piece of a live recording")
+async def add_live_chunk(
+    session_id: str,
+    request: Request,
+    seq: int = Query(..., ge=0, description="Piece number, from 0, in recording order"),
+    settings: Settings = Depends(get_settings),
+    user: dict = Depends(get_verified_user),
+):
+    declared = int(request.headers.get("content-length") or 0)
+    if declared > live.MAX_CHUNK_BYTES:
+        return JSONResponse(status_code=413, content={"error": {
+            "code": "CHUNK_TOO_LARGE", "message": "A piece may be at most 8 MB."}})
+    data = await request.body()
+    try:
+        return live.append_chunk(session_id, _owner(user), seq, data, settings.max_upload_size_bytes)
+    except live.LiveError as exc:
+        return _live_error(exc)
+
+
+@router.get("/live/{session_id}", summary="Live transcript so far")
+async def get_live_recording(session_id: str, user: dict = Depends(get_verified_user)):
+    try:
+        return live.session_status(session_id, _owner(user))
+    except live.LiveError as exc:
+        return _live_error(exc)
+
+
+@router.post("/live/{session_id}/finish", response_model=WorkflowEnqueueResponse,
+             summary="Stop a live recording and queue the consultation")
+async def finish_live_recording(
+    session_id: str,
+    body: LiveFinishRequest,
+    consultation_service: ConsultationService = Depends(get_consultation_service),
+    user: dict = Depends(get_verified_user),
+):
+    try:
+        res = live.finish_session(session_id, _owner(user), body.last_seq)
+    except live.LiveError as exc:
+        return _live_error(exc)
+    meta = res["meta"]
+    ext = Path(res["media_path"]).suffix
+    try:
+        return consultation_service.start_background_workflow(
+            local_temp_file_path=res["media_path"],
+            original_filename=f"live_recording{ext}",
+            media_type=LIVE_MEDIA_TYPES.get(ext, "application/octet-stream"),
+            language=meta["language"],
+            patient_id=meta.get("patient_id"),
+            live_transcript_path=res["live_transcript_path"],
+        )
+    except Exception as exc:
+        logger.error(f"Live recording {session_id}: could not queue the consultation: {exc}", exc_info=True)
+        shutil.rmtree(Path(res["media_path"]).parent, ignore_errors=True)
+        return JSONResponse(status_code=500, content={"error": {
+            "code": "INTERNAL_SERVER_ERROR", "message": "The recording could not be queued. Please upload it instead."}})
+
+
+@router.delete("/live/{session_id}", summary="Discard a live recording")
+async def cancel_live_recording(session_id: str, user: dict = Depends(get_verified_user)):
+    try:
+        live.cancel_session(session_id, _owner(user))
+    except live.LiveError as exc:
+        return _live_error(exc)
+    return {"session_id": session_id, "status": "cancelled"}
 
 
 @router.post(

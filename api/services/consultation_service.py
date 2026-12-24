@@ -119,7 +119,8 @@ class ConsultationService:
         original_filename: str,
         media_type: str,
         language: str = "ta",
-        patient_id: Optional[str] = None
+        patient_id: Optional[str] = None,
+        live_transcript_path: Optional[str] = None
     ) -> WorkflowEnqueueResponse:
         """
         Executes Stage 3 asynchronous workflow initiation:
@@ -174,13 +175,15 @@ class ConsultationService:
         logger.info(f"Created workflow run [workflow_id={workflow_id}, status=queued]")
 
         # 5. Queue background processing in worker
+        extra = {"live_transcript_path": live_transcript_path} if live_transcript_path else {}
         self.worker.enqueue(
             consultation_id=consultation_id,
             workflow_run_id=workflow_id,
             media_path=local_temp_file_path,
             original_filename=original_filename,
             media_type=media_type,
-            language=language
+            language=language,
+            **extra
         )
 
         # 6. Return immediately
@@ -576,6 +579,27 @@ class ConsultationService:
                 elapsed_sec = float(consultation.get("duration_seconds") or 0.0)
 
         c_status = (consultation.get("status") or "queued").lower()
+        # While a job runs, the consultation row still says "queued": the run's state is
+        # the one that moves (TRANSCRIBING, EXTRACTING_MEDICAL_DATA, ...).
+        wf_state = str((wf_run or {}).get("status") or "").lower()
+        if c_status in ("queued", "processing") and wf_state not in ("", "queued", "completed", "pending_doctor_review"):
+            c_status = wf_state
+
+        # Speech recognition progress, written by the worker every few seconds.
+        asr_step = next((s for s in reversed(steps) if s.get("step_name") == "TRANSCRIBING"), None)
+        asr_ref = (asr_step or {}).get("output_reference") or {}
+        if c_status in ("validating_input", "processing_audio", "diarizing", "transcribing", "validating_transcript"):
+            transcription_status = "running"
+        elif c_status in ("extracting_medical_data", "validating_medical_data", "persisting_result",
+                          "pending_doctor_review", "completed", "approved", "needs_review"):
+            transcription_status = "completed"
+        elif c_status == "failed":
+            transcription_status = "failed" if not asr_ref.get("progress") == 1.0 else "completed"
+        else:
+            transcription_status = "pending"
+        transcription_details = {k: asr_ref.get(k) for k in
+                                 ("progress", "transcribed_seconds", "audio_seconds", "live_seconds_reused")
+                                 if asr_ref.get(k) is not None} or None
 
         # Step 2: Audio Processing & Diarization
         s2_data = step_dict.get("audio_processing")
@@ -683,7 +707,8 @@ class ConsultationService:
                 step_id="transcription",
                 title="Transcribing audio...",
                 description="Audio extraction, normalization, and speaker diarization.",
-                status=s2_status
+                status=transcription_status,
+                details=transcription_details
             ),
             WorkflowProgressStep(
                 step_id="extraction",

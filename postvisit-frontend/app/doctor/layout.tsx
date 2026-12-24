@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { DoctorSidebar } from "@/components/layout/DoctorSidebar";
 import { TopHeader } from "@/components/layout/TopHeader";
 import { AskAIDrawer } from "@/components/assistant/AskAIDrawer";
+import { ReadyNotifier } from "@/components/layout/ReadyNotifier";
 
 export default function DoctorLayout({ children }: { children: React.ReactNode }) {
   const [assistantOpen, setAssistantOpen] = useState(false);
@@ -22,6 +23,9 @@ export default function DoctorLayout({ children }: { children: React.ReactNode }
         />
         <main className="flex-1 p-6 overflow-y-auto">{children}</main>
       </div>
+
+      {/* Tells the doctor when a consultation is ready for review */}
+      <ReadyNotifier />
 
       {/* Slide-over Ask AI Assistant */}
       <AskAIDrawer isOpen={assistantOpen} onClose={() => setAssistantOpen(false)} />

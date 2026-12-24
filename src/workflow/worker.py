@@ -66,12 +66,15 @@ class BackgroundWorker:
         media_path: str,
         original_filename: str,
         media_type: str = "application/octet-stream",
-        language: str = "ta"
+        language: str = "ta",
+        live_transcript_path: Optional[str] = None
     ) -> Dict[str, Any]:
         """Adds the job to the durable queue and returns at once."""
-        job = self.store.enqueue(consultation_id, workflow_run_id, {
-            "media_path": media_path, "original_filename": original_filename,
-            "media_type": media_type, "language": language})
+        payload = {"media_path": media_path, "original_filename": original_filename,
+                   "media_type": media_type, "language": language}
+        if live_transcript_path:
+            payload["live_transcript_path"] = live_transcript_path
+        job = self.store.enqueue(consultation_id, workflow_run_id, payload)
         logger.info(f"Queued job {job['id']} [consultation_id={consultation_id}, mode={self.mode}]")
         if self.mode == "inline":
             self._ensure_runner().wake()
@@ -121,6 +124,12 @@ class BackgroundWorker:
                     f"queued jobs are resumed by the {self.mode} worker.")
         if self.mode == "inline":
             self._ensure_runner()
+            # Jobs run in this process: keep the speech models loaded here, and transcribe
+            # live recordings here (docs/latency.md).
+            from src.live_transcription import start_live_transcriber
+            from src.workflow.model_warmup import preload_models_in_background
+            preload_models_in_background()
+            start_live_transcriber()
 
     def shutdown(self, deadline_seconds: Optional[float] = None) -> List[str]:
         """Stops claiming jobs and gives the jobs in hand up to the deadline to finish."""
@@ -129,12 +138,20 @@ class BackgroundWorker:
         deadline = deadline_seconds if deadline_seconds is not None else float(
             _env_int("WORKER_STOP_DEADLINE_SECONDS", int(STOP_DEADLINE_SECONDS)))
         runner, self.runner = self.runner, None  # a later startup() starts a new runner
+        from src.live_transcription import stop_live_transcriber
+        stop_live_transcriber()
         return runner.stop(deadline)
 
     def status(self) -> Dict[str, Any]:
         return {"mode": self.mode, "store": getattr(self.store, "kind", "?"),
                 "threads": self.max_workers if self.mode == "inline" else None,
-                "busy": self.runner.busy if self.runner else 0}
+                "busy": self.runner.busy if self.runner else 0,
+                "models": _model_status() if self.mode == "inline" else None}
+
+
+def _model_status() -> Dict[str, Any]:
+    from src.workflow.model_warmup import model_status
+    return model_status()
 
 
 _worker_instance: Optional[BackgroundWorker] = None

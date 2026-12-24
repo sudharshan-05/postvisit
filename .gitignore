@@ -58,3 +58,9 @@ reports/private/
 
 # Fault-test process logs (scripts/reliability/fault_tests.py): local only
 reports/reliability/logs/
+
+# Latency measurements (scripts/latency/measure_latency.py): logs, test uploads and the
+# webm copy of the synthetic clip stay local; only the JSON results are committed.
+reports/latency/logs/
+reports/latency/uploads/
+reports/latency/*.webm

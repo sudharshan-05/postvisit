@@ -23,6 +23,18 @@ import { toast } from "sonner";
 import { doctorApi } from "@/lib/api/doctor";
 import { patientApi } from "@/lib/api/patient";
 import { consultationsApi } from "@/lib/api/consultations";
+import { liveApi, LiveSegment } from "@/lib/api/live";
+import { requestNotifyPermission } from "@/lib/notify";
+
+/** A recorded consultation is sent to the server in pieces of this length while the
+ *  visit goes on, and transcribed as it arrives (live transcription). */
+const LIVE_PIECE_MS = 5000;
+
+function extensionFor(mimeType: string): string {
+  if (mimeType.includes("ogg")) return ".ogg";
+  if (mimeType.includes("mp4")) return ".mp4";
+  return ".webm";
+}
 
 export interface AudioRecorderProps {
   mode: "patient_question" | "doctor_note" | "consultation_encounter";
@@ -65,6 +77,16 @@ export function AudioRecorder({
   const [isEditingTranscript, setIsEditingTranscript] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isConfirmed, setIsConfirmed] = useState(false);
+  // Live transcription (consultation recordings only): "off" before or without it,
+  // "failed" when the server could not take it (the whole file is uploaded at the end).
+  const [liveState, setLiveState] = useState<"off" | "on" | "failed">("off");
+  const [liveSegments, setLiveSegments] = useState<LiveSegment[]>([]);
+  const [liveSeconds, setLiveSeconds] = useState(0);
+  const liveIdRef = useRef<string | null>(null);
+  const liveSeqRef = useRef(0);
+  const liveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const liveFailedRef = useRef(false);
+  const useLive = mode === "consultation_encounter";
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
@@ -86,6 +108,57 @@ export function AudioRecorder({
     };
   }, [step, isPaused]);
 
+  // While recording, show what the server has transcribed so far.
+  useEffect(() => {
+    if (step !== "recording" || liveState !== "on") return;
+    const poll = async () => {
+      const id = liveIdRef.current;
+      if (!id) return;
+      try {
+        const s = await liveApi.status(id);
+        setLiveSegments(s.segments || []);
+        setLiveSeconds(s.transcribed_seconds || 0);
+      } catch {
+        // keep the last view; the next poll tries again
+      }
+    };
+    const timer = setInterval(poll, 4000);
+    return () => clearInterval(timer);
+  }, [step, liveState]);
+
+  // Discards the live session, if any (re-record, delete, or falling back to a file upload).
+  const dropLiveSession = () => {
+    const id = liveIdRef.current;
+    liveIdRef.current = null;
+    liveSeqRef.current = 0;
+    liveQueueRef.current = Promise.resolve();
+    liveFailedRef.current = false;
+    setLiveSegments([]);
+    setLiveSeconds(0);
+    setLiveState("off");
+    if (id) liveApi.cancel(id).catch(() => undefined);
+  };
+
+  // Sends one piece, in order after the previous ones; retried, then live mode gives up.
+  const sendLivePiece = (piece: Blob) => {
+    const id = liveIdRef.current;
+    if (!id || liveFailedRef.current) return;
+    const seq = liveSeqRef.current++;
+    liveQueueRef.current = liveQueueRef.current.then(async () => {
+      if (liveFailedRef.current || liveIdRef.current !== id) return;
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        try {
+          await liveApi.sendChunk(id, seq, piece);
+          return;
+        } catch {
+          await new Promise((r) => setTimeout(r, 800 * attempt));
+        }
+      }
+      liveFailedRef.current = true;
+      setLiveState("failed");
+    });
+  };
+
   // Clean up object URL
   useEffect(() => {
     return () => {
@@ -96,6 +169,8 @@ export function AudioRecorder({
   // 1. Request microphone & Start Recording
   const startRecording = async () => {
     setErrorMessage(null);
+    if (useLive) requestNotifyPermission(); // "record ready" alerts; asked from this click
+    dropLiveSession();
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
@@ -110,9 +185,21 @@ export function AudioRecorder({
       mediaRecorderRef.current = new MediaRecorder(stream, options);
       audioChunksRef.current = [];
 
+      if (useLive) {
+        try {
+          const recordedType = mediaRecorderRef.current.mimeType || mimeType || "audio/webm";
+          const session = await liveApi.start(language, patientId, extensionFor(recordedType));
+          liveIdRef.current = session.session_id;
+          setLiveState("on");
+        } catch {
+          setLiveState("failed"); // the whole recording is uploaded after Stop instead
+        }
+      }
+
       mediaRecorderRef.current.ondataavailable = (event) => {
         if (event.data.size > 0) {
           audioChunksRef.current.push(event.data);
+          if (liveIdRef.current) sendLivePiece(event.data);
         }
       };
 
@@ -126,7 +213,7 @@ export function AudioRecorder({
         setIsPaused(false);
       };
 
-      mediaRecorderRef.current.start(250);
+      mediaRecorderRef.current.start(liveIdRef.current ? LIVE_PIECE_MS : 250);
       setStep("recording");
       setIsPaused(false);
       setRecordSeconds(0);
@@ -179,6 +266,7 @@ export function AudioRecorder({
 
   // 6. Delete / Reset
   const deleteRecording = () => {
+    dropLiveSession();
     if (audioUrl) URL.revokeObjectURL(audioUrl);
     setAudioUrl(null);
     setAudioBlob(null);
@@ -236,6 +324,24 @@ export function AudioRecorder({
     try {
       if (mode === "consultation_encounter") {
         setStep("uploading");
+        const liveId = liveIdRef.current;
+        if (liveId && !liveFailedRef.current) {
+          // Most of the visit is already transcribed: send what is left and queue it.
+          await liveQueueRef.current;
+          if (!liveFailedRef.current) {
+            try {
+              const res = await liveApi.finish(liveId, liveSeqRef.current - 1);
+              liveIdRef.current = null;
+              setStep("complete");
+              toast.success("Consultation queued. Most of it is already transcribed; you will be told when it is ready.");
+              if (onConsultationCreated) onConsultationCreated(res.consultation_id);
+              return;
+            } catch {
+              // fall through: upload the whole recording instead
+            }
+          }
+          dropLiveSession();
+        }
         const ext = audioBlob.type.includes("webm") ? "webm" : audioBlob.type.includes("ogg") ? "ogg" : "wav";
         const file = new File([audioBlob], `encounter_record_${Date.now()}.${ext}`, { type: audioBlob.type });
         const res = await consultationsApi.upload(file, false, undefined, { language, patientId });
@@ -416,6 +522,29 @@ export function AudioRecorder({
             </span>
           </div>
 
+          {useLive && liveState !== "off" && (
+            <div
+              className="w-full text-left rounded-xl border border-[#E3ECE9] bg-white p-3 space-y-1.5 max-h-40 overflow-y-auto"
+              aria-live="polite"
+            >
+              <p className="text-[11px] font-semibold text-[#123B35]">
+                {liveState === "failed"
+                  ? "Live transcript unavailable. The recording will be transcribed after you stop."
+                  : liveSeconds > 0
+                  ? `Live transcript: ${formatDuration(liveSeconds)} transcribed so far`
+                  : "Live transcript: the first lines appear about 30 seconds in"}
+              </p>
+              {liveSegments.map((s) => (
+                <p key={s.start} className="text-xs text-[#172B28] leading-relaxed">
+                  {s.text}
+                </p>
+              ))}
+              {liveSegments.length > 0 && (
+                <p className="text-[10px] text-[#5F736F]">Draft. Speakers are labelled after you stop.</p>
+              )}
+            </div>
+          )}
+
           <div className="flex items-center gap-2">
             <button
               onClick={cancelRecording}
@@ -460,6 +589,13 @@ export function AudioRecorder({
               Duration: {formatDuration(recordSeconds)}
             </span>
           </div>
+
+          {useLive && liveState === "on" && liveSeconds > 0 && (
+            <p className="text-[11px] text-[#123B35]">
+              {formatDuration(liveSeconds)} of {formatDuration(recordSeconds)} already transcribed. The record will be
+              ready shortly after you process it.
+            </p>
+          )}
 
           {/* HTML5 Audio Player for preview */}
           <div className="flex items-center justify-between p-3 rounded-xl bg-white border border-[#E3ECE9] gap-3">

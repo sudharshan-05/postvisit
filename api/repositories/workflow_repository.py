@@ -312,6 +312,18 @@ class WorkflowRepository:
         updates["id"] = step_id
         return updates
 
+    def update_step_progress(self, step_id: str, output_reference: Dict[str, Any]) -> None:
+        """Records how far a running step is (e.g. seconds transcribed) without touching its
+        status or start time. Best effort: progress is for the screen, never for decisions."""
+        updates = {"output_reference": output_reference, "updated_at": datetime.now(timezone.utc).isoformat()}
+        if self.is_live:
+            try:
+                self.client.table("workflow_steps").update(updates).eq("id", step_id).execute()
+            except Exception as ex:
+                logger.debug(f"Could not record step progress in Supabase: {ex}")
+        if step_id in self._in_memory_steps:
+            self._in_memory_steps[step_id].update(updates)
+
     def get_workflow_steps(self, workflow_run_id: str) -> List[Dict[str, Any]]:
         """Returns all steps executed for a workflow run ordered by creation time."""
         if self.is_live:

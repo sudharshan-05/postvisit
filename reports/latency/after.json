@@ -1,0 +1,121 @@
+{
+  "label": "after",
+  "results": {
+    "asr": {
+      "clip_seconds": 125.0,
+      "before (beam 5, one window at a time, all threads)": {
+        "model_load_seconds": 12.7,
+        "transcribe_seconds": 103.7,
+        "seconds_per_audio_second": 0.83,
+        "wer": 0.072
+      },
+      "after (greedy, batched 8, 6 threads)": {
+        "model_load_seconds": 5.0,
+        "transcribe_seconds": 35.7,
+        "seconds_per_audio_second": 0.286,
+        "wer": 0.0975
+      },
+      "measured_at": "2026-12-24T12:38:51.127242+00:00"
+    },
+    "upload": {
+      "api_start_seconds": 2.5,
+      "model_warmup_seconds": 44.7,
+      "models": {
+        "en": {
+          "state": "loaded",
+          "seconds": 19.0
+        },
+        "ta": {
+          "state": "loaded",
+          "seconds": 20.2
+        }
+      },
+      "status": "pending_doctor_review",
+      "upload_to_ready_seconds": 43.1,
+      "wer": 0.0975,
+      "transcription": {
+        "progress": 1.0,
+        "transcribed_seconds": 124.96,
+        "audio_seconds": 124.96,
+        "live_seconds_reused": 0.0
+      },
+      "measured_at": "2026-12-24T12:40:22.736141+00:00"
+    },
+    "live": {
+      "api_start_seconds": 2.4,
+      "model_warmup_seconds": 42.6,
+      "models": {
+        "en": {
+          "state": "loaded",
+          "seconds": 18.0
+        },
+        "ta": {
+          "state": "loaded",
+          "seconds": 19.6
+        }
+      },
+      "transcribed_when_stopped_seconds": 105.373,
+      "status": "pending_doctor_review",
+      "audio_seconds": 125.0,
+      "pieces": 25,
+      "stop_to_ready_seconds": 11.6,
+      "wer": 0.0678,
+      "transcription": {
+        "progress": 1.0,
+        "transcribed_seconds": 124.96,
+        "audio_seconds": 124.96,
+        "live_seconds_reused": 105.373
+      },
+      "transcript_during_recording": [
+        {
+          "spoken": 15.0,
+          "transcribed": 0.0
+        },
+        {
+          "spoken": 30.0,
+          "transcribed": 14.332
+        },
+        {
+          "spoken": 45.0,
+          "transcribed": 29.293
+        },
+        {
+          "spoken": 60.0,
+          "transcribed": 45.312
+        },
+        {
+          "spoken": 75.0,
+          "transcribed": 45.312
+        },
+        {
+          "spoken": 90.0,
+          "transcribed": 65.692
+        },
+        {
+          "spoken": 105.0,
+          "transcribed": 84.552
+        },
+        {
+          "spoken": 120.0,
+          "transcribed": 105.373
+        }
+      ],
+      "measured_at": "2026-12-24T12:43:28.290916+00:00"
+    }
+  },
+  "code_root": "this checkout",
+  "hardware": {
+    "os": "Windows-10-10.0.26300-SP0",
+    "python": "3.11.9",
+    "logical_cpus": 12,
+    "cpu": "13th Gen Intel(R) Core(TM) i5-13420H",
+    "physical_cores": 8,
+    "ram_gb": 15.7,
+    "gpu": "none used (CPU only)"
+  },
+  "audio": "synthetic (fixtures/synthetic), 125 s English",
+  "notes": {
+    "wer": "Every word counted wrong by the new settings but not the old ones is a number or unit written differently (3 / three, mg / milligrams, 5 / five). 'cetirizine' is misheard in every setting, old and new. Batched greedy and batched beam 5 make identical errors; greedy is ~3 s faster.",
+    "variance": "The old setting (all 12 threads) took 51.6 s for the same clip an hour earlier and 103.7 s here; the new 6-thread setting took 32.6-36.1 s in five runs."
+  }
+}

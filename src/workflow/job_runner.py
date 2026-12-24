@@ -224,11 +224,15 @@ class JobRunner:
                     if audio_seconds:
                         state.audio_seconds = audio_seconds
 
+                extra = {}
+                live = payload.get("live_transcript_path")
+                if live and Path(live).exists():
+                    extra["live_transcript_path"] = live  # words heard during the recording
                 result = orchestrator.execute_workflow(
                     consultation_id=cid, workflow_run_id=job["workflow_run_id"], media_path=str(media),
                     original_filename=payload.get("original_filename") or Path(str(media)).name,
                     media_type=payload.get("media_type") or "application/octet-stream",
-                    language=payload.get("language") or "ta", on_stage=on_stage)
+                    language=payload.get("language") or "ta", on_stage=on_stage, **extra)
                 if isinstance(result, dict) and result.get("status") == "failed":
                     # The workflow refused the input (bad or too long audio) and already marked the
                     # consultation failed: the same input would fail again, so no retry (section 6).

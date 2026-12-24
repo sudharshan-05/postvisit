@@ -2,7 +2,9 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { READY_NOTIFIER_KEY } from "@/components/layout/ReadyNotifier";
+import { requestNotifyPermission } from "@/lib/notify";
 import { doctorApi } from "@/lib/api/doctor";
 import { consultationsApi } from "@/lib/api/consultations";
 import { queryKeys } from "@/lib/query/keys";
@@ -19,6 +21,7 @@ import {
   Mic,
 } from "lucide-react";
 import { AudioRecorder } from "@/components/clinical/AudioRecorder";
+import { ProcessingProgress } from "@/components/clinical/ProcessingProgress";
 import { UploadOptionsFields, useUploadOptions } from "@/components/clinical/UploadOptionsFields";
 import { toast } from "sonner";
 
@@ -28,11 +31,19 @@ export default function DoctorConsultationsPage() {
   const [isRecordModalOpen, setIsRecordModalOpen] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const upload = useUploadOptions();
+  const queryClient = useQueryClient();
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
 
   const { data, isLoading, refetch, isRefetching } = useQuery({
     queryKey: queryKeys.doctorQueue({ filter_type: filterType }),
     queryFn: () => doctorApi.listConsultations({ filter_type: filterType, page: 1, page_size: 50 }),
+    // Refresh while something is processing, so its progress and the result show up.
+    refetchInterval: (query) =>
+      (query.state.data?.consultations || []).some((c) =>
+        ["PROCESSING", "processing", "queued"].includes(c.status)
+      )
+        ? 5000
+        : false,
   });
 
   const consultations = data?.consultations || [];
@@ -51,11 +62,13 @@ export default function DoctorConsultationsPage() {
     if (!file) return;
 
     setIsUploading(true);
+    requestNotifyPermission();
     toast.info(`Uploading encounter audio: ${file.name}...`);
     try {
       const res = await consultationsApi.upload(file, false, undefined, upload.options);
       toast.success(`Encounter queued for processing! ID: ${res.consultation_id.substring(0, 8)}...`);
       refetch();
+      queryClient.invalidateQueries({ queryKey: READY_NOTIFIER_KEY });
     } catch (err: any) {
       toast.error(err?.message || "Upload failed.");
     } finally {
@@ -123,6 +136,7 @@ export default function DoctorConsultationsPage() {
                 setIsRecordModalOpen(false);
                 toast.success(`Consultation ${cid.substring(0, 8)}... created!`);
                 refetch();
+                queryClient.invalidateQueries({ queryKey: READY_NOTIFIER_KEY });
               }}
             />
           </div>
@@ -236,12 +250,7 @@ export default function DoctorConsultationsPage() {
                         Failed
                       </span>
                     )}
-                    {isProcessing && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-[#E0F2FE] px-2.5 py-1 text-[11px] font-semibold text-[#075985] border border-[#BAE6FD]">
-                        <RefreshCw className="h-3 w-3 animate-spin" />
-                        Processing
-                      </span>
-                    )}
+                    {isProcessing && targetId && <ProcessingProgress consultationId={targetId} />}
 
                     <Link
                       href={`/doctor/consultations/${targetId}`}
