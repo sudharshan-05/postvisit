@@ -77,6 +77,54 @@ Notes on the numbers:
   shared job table. The lease logic (a dead worker's job claimed again with attempt + 1, the old worker
   fenced out, give-up after 3 attempts) is covered by `tests/test_reliability_queue.py`.
 
+## Separate worker with the live database (migrations 007 and 008 applied)
+
+`fault_tests.py --label after_split --mode split`: API and `worker_main` as two processes on this
+machine, records in the live Supabase project, the 2-minute synthetic clip
+(`reports/reliability/after_split.json`).
+
+| Test (target) | Runs | Lost jobs | Result |
+|---|---|---|---|
+| Worker process killed while it transcribes (0 lost) | 3 | **0** | Each job was claimed again on attempt 2 of 3 once its 60 s lease ran out, and reached `pending_doctor_review` 125-134 s after the kill |
+| Graceful stop (SIGTERM) while it transcribes (0 lost) | 3 | **0** | The worker finished the job in hand, then exited after 34-43 s |
+
+"125-134 s after the kill" is the time to a finished record, not to resume: it includes up to 60 s
+for the lease to run out and the whole job run again, because transcription restarts from the
+beginning (a killed attempt keeps no partial transcript). The design target "resume < 2 min" is met
+for the claim; the finished record takes slightly longer for a 2-minute recording.
+
+Fixed during this test: the worker renewed every running job's lease on each 2 s tick, 30 database
+writes a minute per job. It now renews once per third of the lease (every 20 s with a 60 s lease),
+still three chances before a lease runs out
+(`test_the_lease_is_renewed_once_per_third_of_the_lease_not_on_every_tick`).
+
+## The Docker stack
+
+`docker compose up -d --build` with the live Supabase project, then
+[scripts/reliability/docker_checks.py](../scripts/reliability/docker_checks.py) against
+`http://localhost` (through Caddy, a signed doctor token, `APP_ENV=production`)
+(`reports/reliability/docker_stack.json`). Docker Desktop 29.5.3, its Linux VM given 12 CPUs and
+7.6 GB; the worker container is capped at 8 GB and used about 2.4 GB with both speech models loaded.
+
+| Check (target) | Runs | Lost jobs | Result |
+|---|---|---|---|
+| `/ready`, `/health` through the proxy | 2 | - | 200 / 200, database ok, worker heartbeat 3-5 s old |
+| Upload, 62.5 s recording | 1 | 0 | Ready for review 33.0 s after upload |
+| Live recording, 125 s in 5 s pieces at real-time pace | 1 | 0 | 105.4 s already transcribed at Stop; ready 12.6 s after Stop |
+| `docker kill` of the worker while it transcribes (0 lost) | 3 | **0** | Each job claimed again after its lease ran out; ready 101-112 s after the kill |
+| `docker compose stop worker` while it transcribes (0 lost) | 3 | **0** | The job in hand finished; the container exited after 31-77 s (limit 120 s) |
+
+At the end the job table held 15 completed jobs, 0 failed, 0 lost.
+
+- `docker kill` counts as a manual stop, so `restart: unless-stopped` left the container down: in
+  each run the check waited 20 s and then ran `docker start`, as an operator would. A worker that
+  dies by itself (out of memory, crash) is restarted by Docker. Either way the job comes back
+  through its lease, not through the restart.
+- Speech models load in the worker at start (about 20-60 s for English and 50-75 s for Tamil from
+  the `hf-cache` volume); a job claimed before then waits for the model.
+- The API's `/health` shows `models: null` with a separate worker: the models are in the worker
+  process, which logs `[WARMUP] Speech model 'en' ready`.
+
 ## Section 10 open items: defaults chosen
 
 | Question | Default | Change with |
@@ -88,13 +136,11 @@ Notes on the numbers:
 
 ## Not done or not verified
 
-- **Separate worker and resume after a kill, live.** Needs migrations 007 and 008 applied in the
-  Supabase SQL editor (this machine has no database password or management token, so it cannot run
-  DDL). Then: `fault_tests.py --label after_split --mode split` measures kill-and-resume and graceful
-  stop with the shared database. Until then the "0 lost jobs" and "resume within 2 min" targets are
-  shown by unit tests only.
-- **Docker image not built.** Docker Desktop was not running here; `docker compose config` validates
-  the compose file. The first worker start downloads the speech models into the `hf-cache` volume.
+- **A real crash inside Docker.** `docker kill` counts as a manual stop, so `restart: unless-stopped`
+  does not restart the container and the check started it itself (see the Docker section). A process
+  that dies on its own (out of memory, a crash) is restarted by Docker; that case was not provoked.
+- **Tamil kill and resume.** The kill tests used English recordings; the job queue does not depend
+  on the language, but Tamil jobs run longer, so a killed one costs more time to redo.
 - **99.9% availability and "0 failed consultations from a deploy"** need the separate worker, the
   database and time in service to measure.
 - **Backups and audio retention** are not built here: use the Supabase project's database backups
@@ -107,6 +153,8 @@ Notes on the numbers:
 ```
 # one host, separate worker (needs Supabase migrations 001-008 applied)
 docker compose up -d --build
+python scripts/reliability/docker_checks.py --checks health,upload,live,kill,stop --repeats 3
+docker compose down            # keeps the volumes, so the speech models stay downloaded
 
 # fault tests (Windows or Linux), before/after
 python scripts/reliability/fault_tests.py --label after_inline --mode inline --in-memory

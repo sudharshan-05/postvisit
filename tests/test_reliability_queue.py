@@ -290,3 +290,19 @@ def test_upload_rate_limit_per_user():
     assert rl.check("dr2")[0]  # per user
     clock.t = 61
     assert rl.check("dr1")[0]
+
+
+def test_the_lease_is_renewed_once_per_third_of_the_lease_not_on_every_tick(tmp_path):
+    store, gate = InMemoryJobStore(), threading.Event()
+    renewals = []
+    real_renew = store.renew
+    store.renew = lambda job, worker, seconds: renewals.append(time.monotonic()) or real_renew(job, worker, seconds)
+    job = store.enqueue("c9", "w9", {"media_path": str(_upload(tmp_path))})
+    runner = JobRunner(store, lambda: FakeOrchestrator(gate=gate), poll_seconds=0.05, lease_seconds=3)
+    runner.tick_seconds = 0.05  # 20 ticks a second, renewal due every 1 s
+    runner.start()
+    assert _wait(lambda: store.get(job["id"])["status"] == "running")
+    time.sleep(1.6)
+    gate.set()
+    runner.stop(2)
+    assert len(renewals) == 1  # at about 1 s; renewing on every tick would be about 30

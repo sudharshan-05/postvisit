@@ -1,0 +1,86 @@
+{
+  "label": "after_split",
+  "mode": "split",
+  "in_memory": false,
+  "code_root": "this checkout",
+  "started_at": "2026-12-24T12:58:47.926401+00:00",
+  "audio": "synthetic (fixtures/synthetic)",
+  "results": {
+    "worker_kill": [
+      {
+        "status_when_interrupted": "transcribing",
+        "status_right_after": "transcribing",
+        "log_says_job_finished_before_exit": false,
+        "log_says_job_left_for_lease": false,
+        "final_status": "pending_doctor_review",
+        "seconds_from_restart_to_final": 131.9,
+        "seconds_from_interrupt_to_final": 132.5,
+        "error_code": null,
+        "job_resumed_and_finished": true
+      },
+      {
+        "status_when_interrupted": "transcribing",
+        "status_right_after": "transcribing",
+        "log_says_job_finished_before_exit": false,
+        "log_says_job_left_for_lease": false,
+        "final_status": "pending_doctor_review",
+        "seconds_from_restart_to_final": 133.0,
+        "seconds_from_interrupt_to_final": 133.8,
+        "error_code": null,
+        "job_resumed_and_finished": true
+      },
+      {
+        "status_when_interrupted": "transcribing",
+        "status_right_after": "transcribing",
+        "log_says_job_finished_before_exit": false,
+        "log_says_job_left_for_lease": false,
+        "final_status": "pending_doctor_review",
+        "seconds_from_restart_to_final": 124.2,
+        "seconds_from_interrupt_to_final": 124.8,
+        "error_code": null,
+        "job_resumed_and_finished": true
+      }
+    ],
+    "worker_kill_wall_seconds": 449.2,
+    "graceful_stop": [
+      {
+        "status_when_interrupted": "transcribing",
+        "process_exit_seconds": 43.2,
+        "status_right_after": "pending_doctor_review",
+        "log_says_job_finished_before_exit": true,
+        "log_says_job_left_for_lease": false,
+        "final_status": "pending_doctor_review",
+        "seconds_from_restart_to_final": 0.4,
+        "seconds_from_interrupt_to_final": 44.1,
+        "error_code": null,
+        "job_resumed_and_finished": true
+      },
+      {
+        "status_when_interrupted": "transcribing",
+        "process_exit_seconds": 41.2,
+        "status_right_after": "pending_doctor_review",
+        "log_says_job_finished_before_exit": true,
+        "log_says_job_left_for_lease": false,
+        "final_status": "pending_doctor_review",
+        "seconds_from_restart_to_final": 0.5,
+        "seconds_from_interrupt_to_final": 42.3,
+        "error_code": null,
+        "job_resumed_and_finished": true
+      },
+      {
+        "status_when_interrupted": "transcribing",
+        "process_exit_seconds": 33.9,
+        "status_right_after": "pending_doctor_review",
+        "log_says_job_finished_before_exit": true,
+        "log_says_job_left_for_lease": false,
+        "final_status": "pending_doctor_review",
+        "seconds_from_restart_to_final": 0.5,
+        "seconds_from_interrupt_to_final": 35.0,
+        "error_code": null,
+        "job_resumed_and_finished": true
+      }
+    ],
+    "graceful_stop_wall_seconds": 165.9
+  },
+  "finished_at": "2026-12-24T13:09:03.049584+00:00"
+}

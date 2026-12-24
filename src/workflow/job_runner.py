@@ -69,6 +69,7 @@ class _Running:
         self.audio_seconds: Optional[float] = None
         self.timed_out = False
         self.lease_lost = False
+        self.last_renewed = time.monotonic()  # the claim itself set the lease
 
 
 class JobRunner:
@@ -81,6 +82,7 @@ class JobRunner:
         self.threads = max(1, threads)
         self.worker_id = worker_id or f"{socket.gethostname()}-{os.getpid()}-{uuid.uuid4().hex[:6]}"
         self.lease_seconds = lease_seconds
+        self.tick_seconds = min(lease_seconds / 3.0, 2.0)  # stage-timeout checks
         self.exit_on_stage_timeout = exit_on_stage_timeout
         self.mode = mode
         self.poll_seconds = poll_seconds
@@ -154,11 +156,16 @@ class JobRunner:
                     r.timed_out = True
                     logger.error(f"Job {r.job['id']} stage {r.stage} ran past its {limit:.0f}s timeout.")
                     self._on_stage_timeout(r)
-                if not r.timed_out and not r.lease_lost:
+                # Renew once a third of the lease has passed (every 20 s for a 60 s lease); the
+                # loop itself ticks every 2 s for the stage timeouts. Renewing on every tick
+                # was 30 database calls a minute per running job.
+                if not r.timed_out and not r.lease_lost and now - r.last_renewed >= self.lease_seconds / 3.0:
                     try:
                         if not self.store.renew(r.job, self.worker_id, self.lease_seconds):
                             r.lease_lost = True
                             logger.error(f"Job {r.job['id']}: lease lost (another worker may have it).")
+                        else:
+                            r.last_renewed = now
                     except Exception as exc:
                         logger.warning(f"Lease renewal failed for {r.job['id']}: {str(exc)[:200]}")
             if now - last_beat >= self.heartbeat_seconds:
@@ -170,7 +177,7 @@ class JobRunner:
                                                        "Processing stopped repeatedly (worker lost). Please re-upload.")
                 except Exception as exc:
                     logger.warning(f"Could not check for exhausted jobs: {str(exc)[:200]}")
-            time.sleep(min(self.lease_seconds / 3.0, 2.0))
+            time.sleep(self.tick_seconds)
 
     def _beat(self) -> None:
         # A file the container health check reads (deploy/docker-compose.yml), so Docker can
